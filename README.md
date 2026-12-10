@@ -3,21 +3,41 @@
 A football training app for young players, built first for one player and his family.
 Cartoon-animated drills, hands-free filming, side-by-side review and a player card that improves as he hits his targets.
 
-**Status: Phase 0, camera test.** The page in this repository checks whether the family's iPad and Android devices can record, keep and play back drill clips before anything else is built on top.
+## Where things are
+
+| Address | What it is |
+| --- | --- |
+| `/` | Phase 0 camera test: checks a device can film, keep and play back clips |
+| `/app/` | Phase 1 preview of the app itself |
 
 ## How it works
 
 - A web app that installs to the home screen and works offline. No app store, no logins.
 - Hosted free on GitHub Pages from this repository.
-- Videos and progress stay on the device. Nothing personal is ever stored in this repository: the player's name, photo and details are entered in the app and kept on the device.
+- Videos and progress stay on the device. Nothing personal is ever stored in this repository: the player's name, look and clips are entered in the app and kept on the device.
 
-## Files
+## Phase 1 (in `/app/`)
+
+- First-run setup: name, shirt number, a cartoon player to match his look, and a PIN for grown-ups.
+- Player card with six ratings that rise as targets are hit, XP levels and a weekly streak (3 sessions a week; rest days never break it).
+- Today's session alternates Session A (shoulder checks and left foot) and Session B (lofted passing and power), as in the training book.
+- Each drill: cartoon demo with spoken steps, a hit-or-miss tapper for the partner, hands-free filming, then review next to the demo in slow motion.
+- Drill library with stages that unlock as targets are hit.
+- Grown-ups area: voice and sound settings, recording method, storage, clips, player details, export and reset.
+
+## Code
+
+Plain JavaScript modules, no build step.
 
 | File | What it is |
 | --- | --- |
-| `index.html` | The camera test page |
-| `app.js` | The test logic: camera, recording, voice, on-device storage |
-| `styles.css` | Look and layout |
-| `sw.js` | Lets the app open offline |
-| `manifest.webmanifest` | Name, icon and colours for the home-screen install |
+| `index.html`, `app.js`, `styles.css`, `sw.js` | The camera test |
+| `app/js/main.js` | Screens and navigation |
+| `app/js/session.js` | The training session flow |
+| `app/js/state.js` | Progress, XP, ratings, stages and streaks |
+| `app/js/drills.js` | The drill library |
+| `app/js/demo.js` | Cartoon drill animations |
+| `app/js/avatar.js` | The cartoon player |
+| `app/js/media.js` | Voice cues and camera recording |
+| `app/js/db.js` | On-device storage |
 | `icons/` | Home-screen icons |
