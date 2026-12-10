@@ -1,7 +1,7 @@
 // Cartoon drill demos, seen from above. The player is drawn in his own kit and hair,
 // so the demo looks like him. Each script is a function of time that moves the pieces.
 import { DEFAULT_AVATAR } from './state.js';
-import { shade } from './avatar.js';
+import { shade, avatarSvg, BOOTS } from './avatar.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const ease = (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
@@ -192,6 +192,291 @@ const SCRIPTS = {
   },
 };
 
+// ---------- more drills ----------
+const sin = Math.sin; const cos = Math.cos;
+const label = (x, y, text, color, k = '', size = 12) => `<text ${k ? `data-k="${k}"` : ''} x="${x}" y="${y}" text-anchor="middle" font-size="${size}" font-weight="800" fill="${color}" font-family="system-ui, sans-serif">${text}</text>`;
+const tag = (x, y, w, text, color = '#B4530F', stroke = '#EA7A1E') => `<rect x="${x - w / 2}" y="${y - 15}" width="${w}" height="30" rx="15" fill="#FFFFFF" stroke="${stroke}" stroke-width="2"/>${label(x, y + 5, text, color, '', 13)}`;
+const foot = (key) => `<g data-k="${key}" opacity="0"><ellipse rx="7" ry="10" fill="#EA7A1E"/></g>`;
+const ahead = (x, y, rot, d) => [x + d * sin((rot * Math.PI) / 180), y - d * cos((rot * Math.PI) / 180)];
+
+// A side-on cartoon player for juggling. Faces right; the left leg (nearest us) swings at the hip.
+function sidePlayer(look) {
+  const a = Object.assign({}, DEFAULT_AVATAR, look);
+  const skinDark = shade(a.skin, -0.18);
+  const boot = BOOTS.find((b) => b.id === a.boots) || BOOTS[0];
+  const curls = a.hair === 'curly'
+    ? [[176, 76, 14], [190, 66, 15], [207, 66, 14], [221, 74, 11], [170, 92, 12], [182, 80, 13], [198, 76, 12]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')
+    : '<path d="M166 98 C162 72 182 60 202 62 C220 63 230 72 228 84 C210 80 188 82 172 104 Z"/>';
+  return `<g data-k="stand-leg">
+      <rect x="176" y="214" width="24" height="60" rx="10" fill="${shade(skinDark, -0.1)}"/>
+      <rect x="176" y="258" width="24" height="46" rx="8" fill="${shade(a.socks, -0.15)}"/>
+      <path d="M170 302 L210 302 C216 302 218 308 216 316 L168 316 Z" fill="${shade(boot.body, -0.1)}"/>
+    </g>
+    <path d="M186 150 L156 204" stroke="${skinDark}" stroke-width="12" stroke-linecap="round"/>
+    <rect x="166" y="196" width="54" height="36" rx="8" fill="${a.shorts}"/>
+    <rect x="168" y="128" width="50" height="88" rx="18" fill="${a.shirt}"/>
+    <path d="M202 150 L244 186" stroke="${a.skin}" stroke-width="12" stroke-linecap="round"/>
+    <rect x="188" y="116" width="18" height="18" rx="6" fill="${skinDark}"/>
+    <circle cx="196" cy="96" r="30" fill="${a.skin}"/>
+    <circle cx="184" cy="100" r="7" fill="${skinDark}"/>
+    <g fill="${a.hairColor}">${curls}</g>
+    <circle cx="214" cy="92" r="3.4" fill="#1A1A1A"/>
+    <path d="M212 110 Q218 114 224 108" stroke="#5E2418" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <g data-k="kick-leg">
+      <rect x="184" y="214" width="24" height="60" rx="10" fill="${a.skin}"/>
+      <rect x="184" y="258" width="24" height="46" rx="8" fill="${a.socks}"/>
+      <rect x="185" y="296" width="22" height="8" rx="3" fill="#F4F4F2"/>
+      <path d="M180 302 L220 302 C226 302 228 308 226 316 L180 316 Z" fill="${boot.body}"/>
+      <path d="M180 312 L226 312 L226 316 L180 316 Z" fill="${boot.accent}"/>
+    </g>`;
+}
+
+function nestedAvatar(look, key, { x, y, w, h, viewBox = '0 0 400 600' }) {
+  return `<g data-k="${key}">${avatarSvg(look, { ball: false, viewBox, attrs: `x="${x}" y="${y}" width="${w}" height="${h}"`, label: 'Cartoon player' })}</g>`;
+}
+
+Object.assign(SCRIPTS, {
+  openGate: {
+    duration: 8, thumb: 2.8,
+    svg: (look) => `<svg viewBox="0 0 400 340" class="demo-svg" role="img" aria-label="Cartoon demo: pass at the wall, look back, and turn out through the open gate">
+      ${pitch(400, 340)}${wall}
+      ${cone(95, 292)}${cone(145, 292)}${cone(255, 292)}${cone(305, 292)}
+      <g data-k="labels" opacity="0">${label(58, 297, 'OPEN', '#16794A')}${label(280, 264, 'BLOCKED', '#1D4ED8')}</g>
+      ${topPlayer('p', look, { partner: true })}
+      ${topPlayer('a', look)}
+      ${ball('ball')}
+      <path data-k="look" d="M226 182 C254 208 270 238 274 262" fill="none" stroke="#16794A" stroke-width="3" stroke-dasharray="5 5" opacity="0"/>
+    </svg>`,
+    update(q, t) {
+      let px = 200; let py = 322;
+      if (t >= 0.8) { const p = ease(seg(t, 0.8, 1.4)); px = lerp(200, 280, p); py = lerp(322, 296, p); }
+      if (t >= 6.2) { const p = ease(seg(t, 6.2, 6.9)); px = lerp(280, 200, p); py = lerp(296, 322, p); }
+      let ax = 200; let ay = 170; let arot = 0; let head = 0; let bx = 200; let by = 140;
+      if (t < 0.8) by = lerp(140, 38, ease(seg(t, 0, 0.8)));
+      else if (t < 1.7) by = lerp(38, 140, ease(seg(t, 0.8, 1.7)));
+      if (between(t, 0.9, 1.9)) head = t < 1.25 ? lerp(0, 150, ease(seg(t, 0.9, 1.25))) : t < 1.55 ? 150 : lerp(150, 0, ease(seg(t, 1.55, 1.9)));
+      if (t >= 1.9 && t < 6.2) {
+        arot = lerp(0, -152, ease(seg(t, 1.9, 2.4)));
+        const p = ease(seg(t, 2.2, 3.8));
+        ax = lerp(200, 122, p); ay = lerp(170, 300, p);
+        [bx, by] = ahead(ax, ay, arot, 26);
+      } else if (t >= 6.2) {
+        const p = ease(seg(t, 6.2, 7.0));
+        arot = lerp(-152, 0, p); ax = lerp(122, 200, p); ay = lerp(300, 170, p);
+        bx = lerp(ahead(122, 300, -152, 26)[0], 200, p); by = lerp(ahead(122, 300, -152, 26)[1], 140, p);
+      }
+      place(q.p, px, py, 0, 1.9);
+      place(q.a, ax, ay, arot, 1.7);
+      place(q['a-head'], 0, 0, head);
+      place(q.ball, bx, by, 0, 1.3);
+      place(q['ball-shadow'], bx + 2, by + 4, 0, 1.3);
+      show(q.labels, between(t, 1.4, 6.2));
+      show(q.look, between(t, 1.05, 1.6));
+      if (t < 0.8) return 'Pass at the wall';
+      if (t < 1.4) return 'Your partner steps into a gate';
+      if (t < 1.9) return 'Look: which gate is blocked?';
+      if (t < 4.2) return 'Turn out through the open gate';
+      if (t < 6.2) return 'One touch takes you away';
+      return 'Next one: 8 clean turns out of 10';
+    },
+  },
+
+  across: {
+    duration: 6.5, thumb: 1.8,
+    svg: (look) => `<svg viewBox="0 0 400 340" class="demo-svg" role="img" aria-label="Cartoon demo: the ball comes to your right side, you take it with your left foot and play forward">
+      ${pitch(400, 340)}
+      ${cone(80, 40)}${cone(132, 40)}${label(106, 70, 'FORWARD', '#3C4A41')}
+      ${foot('foot')}
+      ${topPlayer('p', look, { partner: true })}
+      ${topPlayer('a', look)}
+      ${ball('ball')}
+    </svg>`,
+    update(q, t) {
+      let bx = 306; let by = 206; let arot = 0;
+      if (t >= 0.3 && t < 1.2) { const p = seg(t, 0.3, 1.2); bx = lerp(306, 214, p); }
+      else if (t >= 1.2 && t < 1.7) { const p = ease(seg(t, 1.2, 1.7)); bx = lerp(214, 168, p); by = lerp(206, 198, p); }
+      else if (t >= 1.7 && t < 2.1) { bx = 168; by = 198; }
+      else if (t >= 2.1 && t < 4.6) { const p = ease(seg(t, 2.1, 3.1)); bx = lerp(168, 106, p); by = lerp(198, 52, p); }
+      else if (t >= 4.6) { const p = ease(seg(t, 4.6, 5.4)); bx = lerp(106, 306, p); by = lerp(52, 206, p); }
+      if (t >= 1.6 && t < 4.6) arot = lerp(0, -32, ease(seg(t, 1.6, 2.0)));
+      else if (t >= 4.6) arot = lerp(-32, 0, ease(seg(t, 4.6, 5.2)));
+      place(q.p, 340, 206, -90, 1.9);
+      place(q.a, 190, 214, arot, 1.7);
+      place(q['a-head'], 0, 0, 0);
+      place(q.ball, bx, by, 0, 1.3);
+      place(q['ball-shadow'], bx + 2, by + 4, 0, 1.3);
+      place(q.foot, 172, 196, 0, 1.3);
+      show(q.foot, between(t, 1.55, 2.2));
+      if (t < 1.2) return 'Partner passes to your right side';
+      if (t < 1.65) return 'Let it run across you';
+      if (t < 2.1) return 'Take it with your LEFT foot';
+      if (t < 4.6) return 'Open up and play forward';
+      return '8 out of 10 clean';
+    },
+  },
+
+  juggle: {
+    duration: 4, thumb: 0.05,
+    svg: (look) => `<svg viewBox="0 0 400 340" class="demo-svg" role="img" aria-label="Cartoon demo: small taps of the ball with the left foot">
+      ${pitch(400, 340)}
+      <line x1="30" y1="318" x2="370" y2="318" stroke="#9DBFA9" stroke-width="3"/>
+      <ellipse data-k="jshadow" cx="262" cy="320" rx="16" ry="4" fill="#000" opacity="0.18"/>
+      ${sidePlayer(look)}
+      <g data-k="jball"><circle r="14" fill="#FFFFFF" stroke="#1B1B1B" stroke-width="2.5"/><path d="M0 -5.5 L5.2 -1.7 L3.2 4.5 L-3.2 4.5 L-5.2 -1.7 Z" fill="#1B1B1B"/></g>
+      <text data-k="count" x="330" y="110" text-anchor="middle" font-size="54" font-weight="800" fill="#0F3D2A" font-family="system-ui, sans-serif">1</text>
+      ${label(330, 136, 'TAPS', '#3C4A41')}
+      ${tag(92, 300, 120, 'LEFT FOOT')}
+    </svg>`,
+    update(q, t) {
+      const c = t % 1;
+      const n = Math.floor(t) + 1;
+      const bump = Math.max(0, 1 - Math.min(c, 1 - c) / 0.18);
+      const angle = -12 - 30 * bump;
+      if (q['kick-leg']) q['kick-leg'].setAttribute('transform', `rotate(${angle.toFixed(1)} 194 214)`);
+      const by = 268 - 118 * 4 * c * (1 - c);
+      place(q.jball, 262, by, c * 360);
+      if (q.jshadow) q.jshadow.setAttribute('rx', String(10 + 8 * (by - 150) / 118));
+      if (q.count) q.count.textContent = String(n);
+      return t < 2 ? 'Small taps with your left foot' : 'Ankle locked, toes up';
+    },
+  },
+
+  slalom: {
+    duration: 6, thumb: 1.6,
+    svg: (look) => `<svg viewBox="0 0 400 340" class="demo-svg" role="img" aria-label="Cartoon demo: dribble through six cones with the left foot while the time runs">
+      ${pitch(400, 340)}
+      ${[80, 130, 180, 230, 280, 330].map((x) => cone(x, 170)).join('')}
+      ${label(105, 140, '1 m', '#3C4A41')}
+      <rect x="290" y="24" width="96" height="44" rx="12" fill="#FFFFFF" stroke="#0F3D2A" stroke-width="2"/>
+      <text data-k="clock" x="338" y="54" text-anchor="middle" font-size="24" font-weight="800" fill="#0F3D2A" font-family="system-ui, sans-serif">0.0</text>
+      ${topPlayer('a', look)}
+      ${ball('ball')}
+      ${tag(200, 306, 160, 'LEFT FOOT ONLY')}
+    </svg>`,
+    update(q, t) {
+      const path = (x) => 170 + 36 * sin(((x - 55) / 50) * Math.PI);
+      let ax = 40; let ay = path(40); let arot = 90; let clock = 0;
+      if (t >= 0.2 && t < 4.4) {
+        const p = seg(t, 0.2, 4.4);
+        ax = lerp(40, 362, p); ay = path(ax);
+        const slope = 36 * (Math.PI / 50) * cos(((ax - 55) / 50) * Math.PI);
+        arot = (Math.atan2(slope, 1) * 180) / Math.PI + 90;
+        clock = (t - 0.2) * 2.6;
+      } else if (t >= 4.4) {
+        clock = 4.2 * 2.6;
+        ax = 362; ay = path(362); arot = 90;
+        if (t >= 5.2) { const p = ease(seg(t, 5.2, 6.0)); ax = lerp(362, 40, p); ay = path(40); }
+      }
+      const [bx, by] = ahead(ax, ay, arot, 22);
+      place(q.a, ax, ay, arot, 1.3);
+      place(q['a-head'], 0, 0, 0);
+      place(q.ball, bx, by, 0, 1.15);
+      place(q['ball-shadow'], bx + 2, by + 4, 0, 1.15);
+      show(q.a, t < 5.2 || t > 5.95); show(q.ball, t < 5.2 || t > 5.95); show(q['ball-shadow'], t < 5.2 || t > 5.95);
+      if (q.clock) q.clock.textContent = clock.toFixed(1);
+      if (t < 4.4) return 'Left foot only: inside, outside, sole';
+      if (t < 5.2) return 'Stop the clock!';
+      return 'Beat your first time';
+    },
+  },
+
+  lateCall: {
+    duration: 6.5, thumb: 1.5,
+    svg: (look) => `<svg viewBox="0 0 400 340" class="demo-svg" role="img" aria-label="Cartoon demo: look at one gate and pass into the other when your partner calls late">
+      ${pitch(400, 340)}
+      ${cone(70, 46)}${cone(122, 46)}${cone(278, 46)}${cone(330, 46)}
+      <path data-k="look" d="M188 232 L100 70" fill="none" stroke="#16794A" stroke-width="3" stroke-dasharray="4 6" opacity="0"/>
+      <g data-k="lookl" opacity="0">${label(58, 104, 'LOOK HERE', '#16794A')}</g>
+      ${topPlayer('p', look, { partner: true })}
+      ${bubble('call', 'RIGHT!', { w: 80 })}
+      ${topPlayer('a', look)}
+      ${ball('ball')}
+      <g data-k="in" opacity="0"><rect x="275" y="68" width="58" height="32" rx="16" fill="#16794A"/>${label(304, 90, 'IN!', '#FFFFFF', '', 17)}</g>
+    </svg>`,
+    update(q, t) {
+      let bx = 192; let by = 232;
+      if (t >= 1.3 && t < 4.6) { const p = ease(seg(t, 1.3, 2.2)); bx = lerp(192, 304, p); by = lerp(232, 52, p); }
+      else if (t >= 4.6) { const p = ease(seg(t, 4.6, 5.3)); bx = lerp(304, 192, p); by = lerp(52, 232, p); }
+      place(q.p, 344, 262, -90, 1.9);
+      place(q.a, 200, 262, -22, 1.7);
+      place(q['a-head'], 0, 0, between(t, 0.2, 1.5) ? -12 : 0);
+      place(q.ball, bx, by, 0, 1.3);
+      place(q['ball-shadow'], bx + 2, by + 4, 0, 1.3);
+      place(q.call, 300, 212);
+      show(q.call, between(t, 0.6, 1.9));
+      show(q.look, between(t, 0.2, 1.4)); show(q.lookl, between(t, 0.2, 1.4));
+      show(q.in, between(t, 2.2, 3.8));
+      if (t < 0.6) return 'Face one gate';
+      if (t < 1.3) return 'Partner shouts late: RIGHT!';
+      if (t < 2.2) return 'Look left, pass right';
+      if (t < 3.8) return 'Disguised pass!';
+      return 'Open your hips. Mostly left foot';
+    },
+  },
+
+  power: {
+    duration: 4.8, thumb: 0.65,
+    svg: (look) => `<svg viewBox="0 0 400 340" class="demo-svg" role="img" aria-label="Cartoon demo: squat jumps, landing soft">
+      ${pitch(400, 340)}
+      <line x1="30" y1="310" x2="370" y2="310" stroke="#9DBFA9" stroke-width="3"/>
+      <ellipse data-k="pshadow" cx="200" cy="312" rx="70" ry="8" fill="#000" opacity="0.15"/>
+      ${nestedAvatar(look, 'jumper', { x: -72, y: -216, w: 144, h: 216 })}
+      <text data-k="count" x="336" y="110" text-anchor="middle" font-size="54" font-weight="800" fill="#0F3D2A" font-family="system-ui, sans-serif">1</text>
+      ${label(336, 136, 'OF 6', '#3C4A41')}
+      ${tag(80, 60, 130, 'SQUAT JUMPS', '#0F3D2A', '#16794A')}
+    </svg>`,
+    update(q, t) {
+      const c = t % 1.6;
+      let dy = 0; let sy = 1;
+      if (c < 0.4) sy = lerp(1, 0.86, ease(seg(c, 0, 0.4)));
+      else if (c < 0.9) { const p = seg(c, 0.4, 0.9); dy = -60 * sin(Math.PI * p); sy = lerp(0.86, 1.03, seg(c, 0.4, 0.55)); }
+      else if (c < 1.15) sy = lerp(1, 0.88, ease(seg(c, 0.9, 1.15)));
+      else sy = lerp(0.88, 1, ease(seg(c, 1.15, 1.6)));
+      if (q.jumper) q.jumper.setAttribute('transform', `translate(200 ${(310 + dy).toFixed(1)}) scale(1 ${sy.toFixed(3)})`);
+      if (q.pshadow) q.pshadow.setAttribute('rx', String(70 + dy * 0.35));
+      if (q.count) q.count.textContent = String(Math.floor(t / 1.6) + 1);
+      if (c < 0.4) return 'Bend your knees';
+      if (c < 0.9) return 'Jump!';
+      if (c < 1.15) return 'Land soft and quiet';
+      return 'Knees over toes';
+    },
+  },
+
+  voiceTv: {
+    duration: 8, thumb: 1,
+    svg: (look) => `<svg viewBox="0 0 400 340" class="demo-svg" role="img" aria-label="Cartoon demo: coach a midfielder on TV out loud with your calls">
+      <rect width="400" height="340" rx="18" fill="#EEF2EF"/>
+      <rect x="70" y="16" width="310" height="186" rx="14" fill="#1F2328"/>
+      <rect x="82" y="28" width="286" height="162" rx="6" fill="#2E8B57"/>
+      <line x1="225" y1="28" x2="225" y2="190" stroke="#7CC39A" stroke-width="2"/>
+      <circle cx="225" cy="109" r="26" fill="none" stroke="#7CC39A" stroke-width="2"/>
+      <rect x="210" y="202" width="30" height="16" fill="#1F2328"/>
+      <g data-k="dots">${[0, 1, 2, 3, 4, 5].map((i) => `<circle data-k="d${i}" r="6" fill="${i < 3 ? '#2563EB' : '#DC2626'}" stroke="#FFFFFF" stroke-width="1.5"/>`).join('')}</g>
+      <g data-k="mid"><circle r="13" fill="none" stroke="#EA7A1E" stroke-width="3"/><circle r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.5"/></g>
+      ${nestedAvatar(look, 'coach', { x: 0, y: 0, w: 150, h: 196, viewBox: '70 40 260 340' })}
+      <g data-k="call" opacity="1"><rect x="168" y="246" width="200" height="56" rx="28" fill="#FFFFFF" stroke="#EA7A1E" stroke-width="3"/><path d="M178 282 L156 300 L190 290 Z" fill="#FFFFFF" stroke="#EA7A1E" stroke-width="3" stroke-linejoin="round"/>
+      <text data-k="calltext" x="268" y="284" text-anchor="middle" font-size="26" font-weight="800" fill="#B4530F" font-family="system-ui, sans-serif">SWAP!</text></g>
+    </svg>`,
+    update(q, t) {
+      const pts = [[130, 70], [150, 150], [200, 100], [300, 80], [320, 140], [270, 160]];
+      pts.forEach(([x, y], i) => place(q[`d${i}`], x + 8 * sin(t * 1.3 + i), y + 6 * cos(t * 1.1 + i)));
+      place(q.mid, 235 + 26 * sin(t * 0.9), 118 + 14 * cos(t * 1.2));
+      if (q.coach) q.coach.setAttribute('transform', 'translate(14 150)');
+      const calls = ['SWAP!', 'TUCK IN!', 'PRESS NOW!', 'GREAT BALL!'];
+      const i = Math.min(3, Math.floor(t / 2));
+      if (q.calltext) q.calltext.textContent = calls[i];
+      show(q.call, (t % 2) > 0.25);
+      if (t < 2) return 'Pick one midfielder on TV';
+      if (t < 4) return 'Coach him out loud';
+      if (t < 6) return 'Short, loud, clear calls';
+      return 'Keep it up for 5 minutes';
+    },
+  },
+});
+SCRIPTS.wallFingers.thumb = 1.2;
+SCRIPTS.leftWall.thumb = 1.2;
+SCRIPTS.lofted.thumb = 2.1;
+
 export const hasDemo = (kind) => !!SCRIPTS[kind];
 
 export function createDemo(container, kind, look, { caption = true } = {}) {
@@ -226,6 +511,7 @@ export function createDemo(container, kind, look, { caption = true } = {}) {
 export function renderDemoFrame(container, kind, look, t) {
   const script = SCRIPTS[kind];
   if (!script) return false;
+  if (t == null) t = script.thumb != null ? script.thumb : 1;
   container.innerHTML = script.svg(look);
   const q = {};
   container.querySelectorAll('[data-k]').forEach((el) => { q[el.getAttribute('data-k')] = el; });

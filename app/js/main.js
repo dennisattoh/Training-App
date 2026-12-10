@@ -115,7 +115,7 @@ function renderDrills() {
   </div>`;
   view.querySelectorAll('[data-thumb]').forEach((el) => {
     const kind = el.dataset.thumb;
-    if (hasDemo(kind)) renderDemoFrame(el, kind, state.profile.avatar, kind === 'lofted' ? 2.1 : 1.2);
+    if (hasDemo(kind)) renderDemoFrame(el, kind, state.profile.avatar);
   });
 }
 

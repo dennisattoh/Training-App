@@ -68,7 +68,7 @@ export function avatarSvg(look = {}, opts = {}) {
     <circle cx="318" cy="552" r="27" fill="#FFFFFF" stroke="#1B1B1B" stroke-width="3"/>
     <path d="M318 541 L328 548 L324 560 L312 560 L308 548 Z" fill="#1B1B1B"/>
     <path d="M318 541 L318 526 M328 548 L342 543 M324 560 L333 573 M312 560 L303 573 M308 548 L294 543" stroke="#1B1B1B" stroke-width="2.5"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${opts.viewBox || '0 0 400 600'}" role="img" aria-label="${opts.label || 'Cartoon player'}" class="${opts.className || ''}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${opts.viewBox || '0 0 400 600'}" ${opts.attrs || ''} role="img" aria-label="${opts.label || 'Cartoon player'}" class="${opts.className || ''}">
   <defs><linearGradient id="${id}-shirt" x1="0" x2="1"><stop offset="0" stop-color="${shirtDark}"/><stop offset="0.5" stop-color="${shirt}"/><stop offset="1" stop-color="${shirtDark}"/></linearGradient></defs>
   <ellipse cx="200" cy="584" rx="120" ry="12" fill="#000" opacity="0.12"/>
   <rect x="150" y="446" width="34" height="44" rx="14" fill="${skinDark}"/>

@@ -1,6 +1,6 @@
 {
-  "name": "Training App",
-  "short_name": "Training",
+  "name": "Camera test",
+  "short_name": "Camera test",
   "description": "Football drills, filming and progress for young players.",
   "start_url": "./",
   "scope": "./",
