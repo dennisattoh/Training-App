@@ -16,7 +16,10 @@ const DEFAULT_SETTINGS = {
 function defaultProgress() {
   const ratings = {};
   RATINGS.forEach((r) => { ratings[r.id] = 60; });
-  return { xp: 0, ratings, drills: {}, sessionDates: [], lastSessionType: null, lofted: { right: 15, left: 15 }, records: {} };
+  return { xp: 0, ratings, drills: {}, sessionDates: [], lastSessionType: null, lofted: { right: 15, left: 15 }, records: {}, tactics: defaultTactics() };
+}
+function defaultTactics() {
+  return { rounds: 0, wins: 0, best: {}, looked: 0, receptions: 0 };
 }
 
 export async function loadState() {
@@ -208,6 +211,31 @@ export async function finishSession(plan, results) {
 }
 
 export const allSessions = () => getAll('sessions');
+
+// ---------- Footy Tactics ----------
+export function tacticsProgress() {
+  if (!state.progress.tactics) state.progress.tactics = defaultTactics();
+  return state.progress.tactics;
+}
+
+// One round of Footy Tactics: XP for the stars, and Vision rises when he looks before receiving.
+export async function applyTacticsRound({ scenarioId, stars, won, looked, receptions }) {
+  const t = tacticsProgress();
+  const before = t.best[scenarioId] || 0;
+  t.rounds += 1;
+  if (won) t.wins += 1;
+  t.best[scenarioId] = Math.max(before, stars);
+  t.looked += looked;
+  t.receptions += receptions;
+  const changes = {};
+  if (receptions) bump(changes, 'vision', 0.4 * (looked / receptions));
+  if (won) bump(changes, 'focus', 0.2);
+  const xp = 10 + stars * 10 + (stars > before ? 10 : 0);
+  const levelBefore = playerLevel().level;
+  state.progress.xp += xp;
+  await saveProgress();
+  return { xp, changes, newBest: stars > before, levelUp: playerLevel().level > levelBefore ? playerLevel().level : null };
+}
 
 export async function sha256(text) {
   const data = new TextEncoder().encode(text);
