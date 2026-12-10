@@ -47,7 +47,7 @@ export const DRILLS = [
     ],
   },
   {
-    id: 'scan-open-gate', mission: 1, bookLevel: 2, title: 'Find the open gate', rating: 'vision', demo: null,
+    id: 'scan-open-gate', mission: 1, bookLevel: 2, title: 'Find the open gate', rating: 'vision', demo: 'openGate',
     unlock: { drill: 'scan-wall-fingers', stage: 2 },
     needs: 'A wall, a partner and 4 cones',
     steps: [
@@ -85,7 +85,7 @@ export const DRILLS = [
     ],
   },
   {
-    id: 'left-across', mission: 2, bookLevel: 1, title: 'Across the body', rating: 'leftFoot', demo: null,
+    id: 'left-across', mission: 2, bookLevel: 1, title: 'Across the body', rating: 'leftFoot', demo: 'across',
     needs: 'A partner and 2 cones',
     steps: [
       'Your partner passes to your right side.',
@@ -103,7 +103,7 @@ export const DRILLS = [
     ],
   },
   {
-    id: 'left-juggle', mission: 2, bookLevel: 1, title: 'Left-foot juggling', rating: 'leftFoot', demo: null,
+    id: 'left-juggle', mission: 2, bookLevel: 1, title: 'Left-foot juggling', rating: 'leftFoot', demo: 'juggle',
     needs: 'A ball',
     steps: ['Small taps with your left foot.', 'Keep your ankle locked.', 'Count your best go.'],
     stages: [{ mode: 'count', goal: 'Beat your record', note: '3 minutes. Count each go.' }],
@@ -111,7 +111,7 @@ export const DRILLS = [
     points: [{ text: 'Small taps, ankle locked', rating: 'leftFoot' }],
   },
   {
-    id: 'left-slalom', mission: 2, bookLevel: 1, title: 'Cone slalom', rating: 'leftFoot', demo: null,
+    id: 'left-slalom', mission: 2, bookLevel: 1, title: 'Cone slalom', rating: 'leftFoot', demo: 'slalom',
     needs: '6 cones, 1 metre apart',
     steps: ['Weave through 6 cones, 1 metre apart.', 'Left foot only: inside, outside and sole.', 'Time each go.'],
     stages: [{ mode: 'time', goal: 'Beat your first time', note: 'Your partner times you.' }],
@@ -119,7 +119,7 @@ export const DRILLS = [
     points: [{ text: 'Only my left foot', rating: 'leftFoot' }, { text: 'The ball stayed close', rating: 'leftFoot' }],
   },
   {
-    id: 'left-late-call', mission: 2, bookLevel: 2, title: 'The late call', rating: 'leftFoot', demo: null,
+    id: 'left-late-call', mission: 2, bookLevel: 2, title: 'The late call', rating: 'leftFoot', demo: 'lateCall',
     unlock: { drill: 'left-wall', stage: 2 },
     needs: 'A partner and 4 cones',
     steps: [
@@ -150,7 +150,7 @@ export const DRILLS = [
     ],
   },
   {
-    id: 'power-circuit', mission: 3, bookLevel: 1, title: 'Spring in your legs', rating: 'power', demo: null,
+    id: 'power-circuit', mission: 3, bookLevel: 1, title: 'Spring in your legs', rating: 'power', demo: 'power',
     needs: 'Some space and a skipping rope',
     steps: ['Warm up first.', 'Land soft and quiet, knees over toes.', 'Not the day before a match. Stop if anything hurts.'],
     stages: [{
@@ -162,7 +162,7 @@ export const DRILLS = [
     points: [{ text: 'I landed soft every time', rating: 'power' }],
   },
   {
-    id: 'voice-tv', mission: 4, bookLevel: 1, title: 'Coach the TV', rating: 'voice', demo: null,
+    id: 'voice-tv', mission: 4, bookLevel: 1, title: 'Coach the TV', rating: 'voice', demo: 'voiceTv',
     needs: 'A match on TV',
     steps: ['Pick one midfielder.', 'Coach him out loud for 5 minutes.', 'Use your calls: SWAP!, TUCK IN!, PRESS NOW!, GREAT BALL!'],
     stages: [{ mode: 'checklist', goal: 'Coach for 5 minutes', note: 'Loud and clear.', items: ['Picked one midfielder', 'Coached him for 5 minutes', 'Used at least 3 different calls'] }],
