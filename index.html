@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Training App · Camera test</title>
+  <meta name="theme-color" content="#16794A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Training">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="eyebrow">PHASE 0 · CAMERA TEST <span id="version"></span></div>
+    <h1>Can this device film drills?</h1>
+    <p>Work through the steps in order, then tap <b>Copy results</b> at the bottom and paste them to Claude.</p>
+    <div id="mode" class="mode"></div>
+  </header>
+
+  <main>
+    <section class="card" id="step-info">
+      <h2><span class="num">1</span>This device</h2>
+      <dl id="env" class="env"></dl>
+    </section>
+
+    <section class="card" id="step-camera">
+      <h2><span class="num">2</span>Open the camera</h2>
+      <p>Allow camera access when asked. Microphone isn't needed.</p>
+      <div class="row">
+        <button id="btn-start" class="primary">Start camera</button>
+        <button id="btn-flip">Switch to front camera</button>
+      </div>
+      <video id="preview" class="video" playsinline muted autoplay hidden></video>
+      <p id="cam-info" class="info"></p>
+    </section>
+
+    <section class="card" id="step-record">
+      <h2><span class="num">3</span>Record two 5-second clips</h2>
+      <p>Prop the device up or hold it steady. Each one counts down out loud, records for 5 seconds and stops by itself. Wave at the camera, or hold up some fingers, so you can tell which way up the clip is.</p>
+      <div class="row">
+        <button id="btn-rec-direct" class="primary">Record clip A</button>
+        <button id="btn-rec-canvas" class="primary">Record clip B</button>
+      </div>
+      <div id="countdown" class="countdown" hidden></div>
+      <div id="rec-result" hidden>
+        <video id="playback" class="video" playsinline controls></video>
+        <p id="rec-info" class="info"></p>
+        <p class="ask">Is the clip the right way up, and does it play smoothly?</p>
+        <div class="row">
+          <button id="btn-upright-yes" class="good">Yes, looks right</button>
+          <button id="btn-upright-no" class="bad">No, sideways or broken</button>
+        </div>
+        <button id="btn-save-rec">Save this clip on the device</button>
+      </div>
+    </section>
+
+    <section class="card" id="step-native">
+      <h2><span class="num">4</span>Backup option: the device's own camera</h2>
+      <p>This opens the normal camera app. Record a few seconds, then choose <b>Use Video</b>.</p>
+      <label class="filebtn">Open camera app
+        <input id="native-input" type="file" accept="video/*" capture="environment">
+      </label>
+      <div id="native-result" hidden>
+        <video id="native-playback" class="video" playsinline controls></video>
+        <p id="native-info" class="info"></p>
+        <button id="btn-save-native">Save this clip on the device</button>
+      </div>
+    </section>
+
+    <section class="card" id="step-voice">
+      <h2><span class="num">5</span>Voice cues</h2>
+      <p>The app will speak drill cues out loud. Turn the volume up first.</p>
+      <div class="row">
+        <button id="btn-speak">Play a voice cue</button>
+        <button id="btn-heard" class="good">I heard it</button>
+        <button id="btn-not-heard" class="bad">Nothing played</button>
+      </div>
+    </section>
+
+    <section class="card" id="step-storage">
+      <h2><span class="num">6</span>Saved clips</h2>
+      <p>Save at least one clip above, then tap <b>Reload app</b> and check it's still listed.</p>
+      <p id="storage-info" class="info"></p>
+      <div class="row">
+        <button id="btn-persist">Ask to keep storage safe</button>
+        <button id="btn-reload">Reload app</button>
+      </div>
+      <ul id="clips" class="clips"></ul>
+      <video id="clip-player" class="video" playsinline controls hidden></video>
+    </section>
+
+    <section class="card" id="step-reopen">
+      <h2><span class="num">7</span>Close and reopen</h2>
+      <p>Some iPads stop recording after the app is closed and reopened. Close it fully: swipe up from the bottom, then swipe the app away. Open it again from its icon and record clip A once more.</p>
+      <p id="launch-info" class="info"></p>
+    </section>
+
+    <section class="card results" id="step-results">
+      <h2><span class="num">8</span>Results</h2>
+      <textarea id="summary" readonly rows="14"></textarea>
+      <div class="row">
+        <button id="btn-copy" class="primary">Copy results</button>
+        <button id="btn-reset" class="quiet">Clear results</button>
+      </div>
+      <p id="copy-info" class="info"></p>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
