@@ -1,4 +1,4 @@
-// Phase 0 camera test for Antonio's training app.
+// Phase 0 camera test for the training app.
 // Checks: camera access, in-app recording (direct and via canvas), the device camera fallback,
 // voice cues, on-device storage of clips, and recording after the app is closed and reopened.
 
