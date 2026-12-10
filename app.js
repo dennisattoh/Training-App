@@ -2,7 +2,7 @@
 // Checks: camera access, in-app recording (direct and via canvas), the device camera fallback,
 // voice cues, on-device storage of clips, and recording after the app is closed and reopened.
 
-const VERSION = 'camera-test v1';
+const VERSION = 'camera-test v2';
 const $ = (sel) => document.querySelector(sel);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -94,6 +94,7 @@ function renderEnv() {
 // ---------- step 2: camera ----------
 let stream = null;
 let facing = 'environment';
+const soundWanted = () => !!($('#chk-sound') && $('#chk-sound').checked);
 const preview = $('#preview');
 
 async function startCamera() {
@@ -106,19 +107,20 @@ async function startCamera() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false,
+      audio: soundWanted(),
     });
     preview.srcObject = stream;
     preview.hidden = false;
     await preview.play().catch(() => {});
     await waitFor(() => preview.videoWidth > 0, 3000);
     const s = stream.getVideoTracks()[0].getSettings();
-    const info = `Camera on (${facing === 'environment' ? 'back' : 'front'}). Camera reports ${s.width}x${s.height}; screen shows ${preview.videoWidth}x${preview.videoHeight}.`;
+    const mic = stream.getAudioTracks().length ? 'Microphone on.' : 'No microphone.';
+    const info = `Camera on (${facing === 'environment' ? 'back' : 'front'}). ${mic} Camera reports ${s.width}x${s.height}; screen shows ${preview.videoWidth}x${preview.videoHeight}.`;
     $('#cam-info').textContent = info;
-    setResult(`camera_${env.mode}`, `works (${facing}) track ${s.width}x${s.height}, shown ${preview.videoWidth}x${preview.videoHeight}`);
+    setResult(`camera_${env.mode}`, `works (${facing}) track ${s.width}x${s.height}, shown ${preview.videoWidth}x${preview.videoHeight}, mic ${stream.getAudioTracks().length ? 'on' : 'off'}`);
     return true;
   } catch (e) {
-    $('#cam-info').textContent = `Camera didn't open: ${e.name}. ${e.message}`;
+    $('#cam-info').textContent = `Camera didn't open: ${e.name}. ${e.message}` + (soundWanted() ? ' Try again with "Record sound" switched off.' : '');
     setResult(`camera_${env.mode}`, `failed: ${e.name} ${e.message}`);
     return false;
   }
@@ -136,6 +138,7 @@ async function waitFor(fn, ms) {
 }
 
 $('#btn-start').addEventListener('click', startCamera);
+$('#chk-sound').addEventListener('change', () => { if (stream) startCamera(); });
 $('#btn-flip').addEventListener('click', async () => {
   facing = facing === 'environment' ? 'user' : 'environment';
   $('#btn-flip').textContent = facing === 'environment' ? 'Switch to front camera' : 'Switch to back camera';
@@ -148,9 +151,11 @@ let lastLabel = '';
 let lastMethod = '';
 let busy = false;
 
-function pickMime() {
+function pickMime(withAudio) {
   if (!env.mediaRecorder || !MediaRecorder.isTypeSupported) return '';
-  const prefs = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+  const prefs = withAudio
+    ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   return prefs.find((t) => { try { return MediaRecorder.isTypeSupported(t); } catch (e) { return false; } }) || '';
 }
 
@@ -195,10 +200,11 @@ async function record(method) {
       const ctx = c.getContext('2d');
       const draw = () => { ctx.drawImage(preview, 0, 0, c.width, c.height); rafId = requestAnimationFrame(draw); };
       draw();
-      recStream = c.captureStream(30);
+      recStream = new MediaStream([...c.captureStream(30).getVideoTracks(), ...stream.getAudioTracks()]);
     }
 
-    const mime = pickMime();
+    const withAudio = recStream.getAudioTracks().length > 0;
+    const mime = pickMime(withAudio);
     const rec = mime ? new MediaRecorder(recStream, { mimeType: mime }) : new MediaRecorder(recStream);
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
@@ -230,7 +236,7 @@ async function record(method) {
     const match = shown === saved ? 'same shape as the camera view' : 'DIFFERENT shape from the camera view (may be sideways)';
     const secs = ((Date.now() - started) / 1000).toFixed(1);
     $('#rec-info').textContent = `${lastLabel}: ${blob.type || 'unknown type'}, ${mb(blob.size)}, ${pb.videoWidth}x${pb.videoHeight}, ${match}.`;
-    setResult(key, `recorded ${secs}s, ${blob.type}, ${mb(blob.size)}, ${pb.videoWidth}x${pb.videoHeight}, camera view ${preview.videoWidth}x${preview.videoHeight}`);
+    setResult(key, `recorded ${secs}s, ${blob.type}, ${mb(blob.size)}, ${pb.videoWidth}x${pb.videoHeight}, camera view ${preview.videoWidth}x${preview.videoHeight}, sound track ${withAudio ? 'yes' : 'no'}`);
 
     const okLaunches = new Set(results[`recordLaunches_${method}`] || []);
     okLaunches.add(launches);
@@ -253,6 +259,8 @@ $('#btn-rec-direct').addEventListener('click', () => record('direct'));
 $('#btn-rec-canvas').addEventListener('click', () => record('canvas'));
 $('#btn-upright-yes').addEventListener('click', (e) => { setResult(`looksRight_${lastMethod}_${env.mode}`, 'yes'); mark(e.target); });
 $('#btn-upright-no').addEventListener('click', (e) => { setResult(`looksRight_${lastMethod}_${env.mode}`, 'NO'); mark(e.target); });
+$('#btn-sound-yes').addEventListener('click', (e) => { setResult(`soundHeard_${lastMethod}_${env.mode}`, 'yes'); mark(e.target); });
+$('#btn-sound-no').addEventListener('click', (e) => { setResult(`soundHeard_${lastMethod}_${env.mode}`, 'NO'); mark(e.target); });
 $('#btn-save-rec').addEventListener('click', async (e) => {
   if (!lastBlob) return;
   await saveClip(lastBlob, `${lastLabel} (${env.mode})`);
