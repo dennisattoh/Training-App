@@ -1,6 +1,9 @@
 // A training session: for each drill, watch the cartoon demo, do the reps with the
 // hit-or-miss tapper, film one rep hands-free, review it next to the demo, then a summary.
-import { state, applyDrillResult, applyReview, finishSession, currentStage, drillState, XP, sessionsThisWeek, streakWeeks } from './state.js';
+import { state, applyDrillResult, applyReview, currentStage, drillState, XP, sessionsThisWeek, streakWeeks } from './state.js';
+import { completeSession } from './rewards.js';
+import { badgeEvent } from './trophies.js';
+import { playerCard } from './card.js';
 import { drillById, RATINGS } from './drills.js';
 import { createDemo } from './demo.js';
 import { speak, speakSteps, stopSpeaking, canRecordInApp, openCamera, closeCamera, recordClip, pickFromCameraApp } from './media.js';
@@ -44,7 +47,7 @@ export function startSession(plan, { onExit }) {
       const msg = results.length ? 'Leave now? The drills you finished still count.' : 'Leave this session?';
       if (!confirm(msg)) return;
       clearLive({ silence: true });
-      if (results.length && !finished) { finished = true; await finishSession(plan, results); }
+      if (results.length && !finished) { finished = true; await completeSession(plan, results); }
       onExit();
     });
   }
@@ -358,9 +361,12 @@ export function startSession(plan, { onExit }) {
   async function summary() {
     clearLive();
     finished = true;
-    const res = await finishSession(plan, results);
+    const res = await completeSession(plan, results);
+    const big = [];
+    if (res.newCard) big.push(`New ${res.newCard.name} card!`);
+    if (res.levelUp) big.push(`Level up! You're now level ${res.levelUp}`);
+    res.rewards.forEach((r) => big.push(`Reward unlocked: ${r.name}`));
     const events = [];
-    if (res.levelUp) events.push({ big: true, text: `Level up! You're now level ${res.levelUp}` });
     results.forEach((r) => r.events.forEach((e) => events.push({ big: e.startsWith('Stage') || e.startsWith('New drill'), text: `${r.title}: ${e}` })));
     const week = sessionsThisWeek();
     const ratings = RATINGS.map((r) => {
@@ -369,18 +375,27 @@ export function startSession(plan, { onExit }) {
       const diff = Math.floor(after) - Math.floor(before);
       return `<div>${r.short} ${Math.floor(after)}${diff > 0 ? ` <b>+${diff}</b>` : ''}</div>`;
     }).join('');
+    const ch = res.challenge;
     view.innerHTML = `<div class="stack">
-      <div class="summary-hero"><div class="eyebrow">Session complete</div><h1>Great work, ${esc(state.profile.name)}!</h1><div class="summary-xp">+${res.xp} XP</div></div>
+      <div class="summary-hero"><div class="eyebrow">Session complete</div><h1>Great work, ${esc(state.profile.name)}!</h1>
+        <div class="session-score"><div><span class="score">${res.rating.toFixed(1)}</span><small>SESSION RATING</small></div><div><span class="score xp">+${res.xp}</span><small>XP</small></div></div>
+        ${res.pots ? '<div class="pots">PLAYER OF THE SESSION</div>' : ''}</div>
+      ${big.map((t) => `<div class="event big">${esc(t)}</div>`).join('')}
+      ${res.badges.map(badgeEvent).join('')}
       ${events.length ? `<div class="events">${events.map((e) => `<div class="event ${e.big ? 'big' : ''}">${esc(e.text)}</div>`).join('')}</div>` : ''}
+      ${ch ? `<div class="card stack" style="gap:8px"><div class="spread"><div class="eyebrow">Weekly challenge</div>${ch.done ? '<span class="chip orange">Done! +100 XP</span>' : ''}</div><b>${esc(ch.text)}</b><div class="xpbar"><div style="width:${Math.round((ch.value / ch.target) * 100)}%"></div></div><span class="muted">${ch.value} of ${ch.target}</span></div>` : ''}
       <div class="card stack" style="gap:8px"><h3>What you did</h3>
         ${results.map((r) => `<div class="spread"><span>${r.hit ? '✓ ' : ''}${esc(r.title)}</span><span class="muted" style="text-align:right">${esc(r.headline)}</span></div>`).join('')}</div>
-      <div class="card stack" style="gap:8px"><h3>Your card</h3><div class="rating-change">${ratings}</div></div>
+      <div class="card stack" style="gap:8px"><h3>Your card</h3>${res.newCard || res.levelUp ? playerCard({ compact: true }) : ''}<div class="rating-change">${ratings}</div></div>
       <div class="card spread"><div><div class="eyebrow">This week</div><b class="display" style="font-size:26px">${week} of 3 sessions</b></div><div style="text-align:right"><div class="eyebrow">Streak</div><b class="display" style="font-size:26px">${streakWeeks()}</b></div></div>
       <button class="btn primary big block" id="home">Back to my card</button>
     </div>`;
     window.scrollTo(0, 0);
     confetti();
-    speak(`Great work, ${state.profile.name}! Plus ${res.xp} XP.`);
+    const said = [`Great work, ${state.profile.name}!`, `Session rating ${res.rating.toFixed(1)}.`];
+    if (res.pots) said.push('Player of the session!');
+    if (res.badges.length) said.push(`New badge: ${res.badges[0].badge.name}!`);
+    speak(said.join(' '));
     view.querySelector('#home').addEventListener('click', onExit);
   }
 
