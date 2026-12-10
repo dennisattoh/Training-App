@@ -75,3 +75,6 @@ button.done { outline: 3px solid var(--orange); }
 .clips li button { min-height: 40px; padding: 6px 12px; font-size: 14px; }
 
 textarea { width: 100%; font: 13px/1.5 ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-radius: 10px; padding: 10px; color: var(--ink); background: #FBFDFC; }
+
+.check { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; margin: 4px 0 8px; }
+.check input { width: 24px; height: 24px; accent-color: var(--green); }

@@ -29,7 +29,8 @@
 
     <section class="card" id="step-camera">
       <h2><span class="num">2</span>Open the camera</h2>
-      <p>Allow camera access when asked. Microphone isn't needed.</p>
+      <p>Allow camera and microphone access when asked.</p>
+      <label class="check"><input type="checkbox" id="chk-sound" checked> Record sound too (uses the microphone)</label>
       <div class="row">
         <button id="btn-start" class="primary">Start camera</button>
         <button id="btn-flip">Switch to front camera</button>
@@ -53,6 +54,11 @@
         <div class="row">
           <button id="btn-upright-yes" class="good">Yes, looks right</button>
           <button id="btn-upright-no" class="bad">No, sideways or broken</button>
+        </div>
+        <p class="ask">Can you hear sound when it plays?</p>
+        <div class="row">
+          <button id="btn-sound-yes" class="good">Yes, there's sound</button>
+          <button id="btn-sound-no" class="bad">No sound</button>
         </div>
         <button id="btn-save-rec">Save this clip on the device</button>
       </div>
