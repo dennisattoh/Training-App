@@ -17,6 +17,7 @@ import { view, esc, toast, icons, formatDate, mb } from './ui.js';
 import { renderTacticsMenu, startTactics } from './tactics/screens.js';
 import { startPress } from './tactics/press-screen.js';
 import { scenarioById } from './tactics/scenarios.js';
+import { renderCoachReview, loadReview, reviewProgress } from './coach-review.js';
 
 let cleanup = null;
 let parentUnlockedUntil = 0;
@@ -47,7 +48,7 @@ async function route() {
   else if (page === 'match') renderMatch(parts[1]);
   else if (page === 'tactics' && parts[1] === 'play') runTactics(parts[2]);
   else if (page === 'tactics') renderTacticsMenu(parts[1] === 'skills' ? 'skill' : 'moment');
-  else if (page === 'parent') await renderParent();
+  else if (page === 'parent') await renderParent(parts[1]);
   else await renderHome();
 }
 
@@ -267,15 +268,17 @@ function renderOnboarding() {
 }
 
 // ---------- grown-ups area ----------
-async function renderParent() {
+async function renderParent(sub) {
   if (Date.now() > parentUnlockedUntil) {
     view.innerHTML = '<div class="stack" style="max-width:420px;margin:0 auto"><div class="eyebrow">Grown-ups only</div><div id="pad"></div></div>';
     pinPad(view.querySelector('#pad'), 'Enter the PIN', '', async (p) => {
-      if ((await sha256(p)) === state.settings.pinHash) { parentUnlockedUntil = Date.now() + 10 * 60 * 1000; renderParent(); }
+      if ((await sha256(p)) === state.settings.pinHash) { parentUnlockedUntil = Date.now() + 10 * 60 * 1000; renderParent(sub); }
       else toast('Wrong PIN');
     });
     return;
   }
+  if (sub === 'review') { await renderCoachReview(); return; }
+  const review = reviewProgress(await loadReview());
   const s = state.settings;
   const info = await storageInfo();
   const clips = (await getAll('clips')).sort((a, b) => b.at - a.at);
@@ -289,6 +292,10 @@ async function renderParent() {
       ${seg('clipSeconds', 'Clip length', [[4, '4 s'], [6, '6 s'], [10, '10 s']])}
       ${seg('facing', 'Camera', [['environment', 'Back'], ['user', 'Front']])}
       ${seg('recordMethod', 'Recording', [['auto', 'Normal'], ['canvas', 'Fix sideways'], ['native', 'Camera app']])}
+    </div>
+    <div class="card stack" style="gap:8px"><h3>Coach review: Footy Tactics</h3>
+      <p>Ask your coach to check what the game teaches, lesson by lesson, with the sources. <b>${review.done} of ${review.total}</b> checked.</p>
+      <a class="btn primary" href="#/parent/review">${review.done ? 'Continue the coach review' : 'Open the coach review'}</a>
     </div>
     <div class="card stack" style="gap:8px"><h3>Storage</h3>
       <p>${mb(info.usage)} used of ${mb(info.quota)} available. ${info.persisted ? 'Protected from automatic clean-up.' : 'Not yet protected from clean-up.'}</p>

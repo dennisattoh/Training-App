@@ -414,3 +414,24 @@ textarea { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12
   .ft-touch button { min-height: 58px; font-size: 17px; }
   .ft-touch button small { display: none; }
 }
+
+/* Coach review (Grown-ups) */
+.cr-page { max-width: 760px; margin: 0 auto; }
+.cr-progress { font-family: var(--display); font-weight: 800; font-size: 18px; color: var(--green-dark); }
+.cr-item { display: flex; flex-direction: column; gap: 8px; border-left: 6px solid var(--line); }
+.cr-item.cr-agree { border-left-color: var(--green); }
+.cr-item.cr-change { border-left-color: var(--orange); }
+.cr-item.cr-unsure { border-left-color: #C98A00; }
+.cr-lesson { font-family: var(--display); font-weight: 800; font-size: 19px; line-height: 1.25; color: var(--green-dark); margin: 0; }
+.cr-game { font-size: 15.5px; line-height: 1.4; margin: 0; }
+.cr-sources { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; font-size: 14.5px; line-height: 1.35; }
+.cr-sources a { color: var(--green); font-weight: 700; }
+.cr-kind { display: inline-block; font-size: 12px; font-weight: 800; color: var(--muted); background: var(--green-tint); border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
+.cr-nosource { margin: 0; font-size: 14.5px; color: var(--muted); }
+.cr-est { margin: 0; font-size: 14.5px; line-height: 1.35; background: var(--orange-tint); border-radius: 10px; padding: 6px 10px; }
+.cr-verdict button { min-height: 44px; }
+.cr-item.cr-agree .cr-verdict button.on { background: var(--green); }
+.cr-item.cr-change .cr-verdict button.on { background: var(--orange); }
+.cr-item.cr-unsure .cr-verdict button.on { background: #C98A00; }
+.cr-note { width: 100%; box-sizing: border-box; }
+#cr-text { width: 100%; box-sizing: border-box; font-size: 14px; }
