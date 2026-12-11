@@ -11,7 +11,15 @@ import { speak, stopSpeaking } from '../media.js';
 import { view, esc, confetti, icons } from '../ui.js';
 
 const SPEED_UP = 0.9;
-const GRADE_CLASS = { best: 'best', good: 'good', safe: 'safe', ok: 'safe', risky: 'risky', lost: 'lost' };
+const GRADE_CLASS = { best: 'best', good: 'good', safe: 'safe', ok: 'safe', poor: 'risky', risky: 'risky', lost: 'lost' };
+const COL = { blue: '#7CC4FF', green: '#4ADE80', gold: '#F5B700', red: '#FF8A8A' };
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function markBadge(e, cls = '') {
+  if (typeof e.mark !== 'number') return `<span class="ft-grade ${GRADE_CLASS[e.grade]}">${E.GRADE_LABELS[e.grade]}</span>`;
+  return `<span class="ft-mark ${GRADE_CLASS[e.grade]} ${cls}" aria-label="${e.mark} out of 10">${e.mark}</span>`;
+}
+const kindText = (e) => `${KIND_LABEL[e.kind]}${e.intent ? `: ${E.INTENTS[e.intent].label.toLowerCase()}` : ''}`;
 const KIND_LABEL = { move: 'Your move', pass: 'Pass', touch: 'First touch', carry: 'Carry', hold: 'Keep it' };
 const eyeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12 C5 6 19 6 22 12 C19 18 5 18 2 12 Z"/><circle cx="12" cy="12" r="3"/></svg>';
 
@@ -80,6 +88,7 @@ export function startTactics(id, { onExit }) {
   const lvl = () => E.DIFFICULTY[difficulty];
 
   let r; let shown; let phase; let caption; let lastEntry; let moveTarget; let selected; let lofted; let options; let rest; let banner;
+  let coachEntry = null; let coachResume = null;
 
   view.innerHTML = `<div class="ft-play">
     <div class="ft-top">
@@ -115,6 +124,7 @@ export function startTactics(id, { onExit }) {
     pitch.setPlayers(Object.values(r.players), { me: r.me, homeColor, awayColor, homeGk: '#F2B705', awayGk: '#7C3AED', avatar });
     shown = { positions: E.snapshot(r).positions, ball: Object.assign({}, r.ball), carrier: r.carrier };
     phase = 'intro'; caption = ''; lastEntry = null; moveTarget = null; selected = null; lofted = false; options = null; rest = []; banner = null;
+    coachEntry = null; coachResume = null;
     summaryEl.hidden = true;
     refresh();
   }
@@ -182,14 +192,86 @@ export function startTactics(id, { onExit }) {
     return !res.ok ? '#E5484D' : res.margin < 0.2 ? '#F5B700' : '#4ADE80';
   }
   function draw() {
+    if (phase === 'coach' && coachEntry) {
+      const b = coachEntry.before;
+      pitch.place(b.positions, b.ball, { hidden: new Set(), me: r.me, facing: b.facing, carrier: b.carrier });
+      pitch.overlays(coachOverlay(coachEntry));
+      return;
+    }
     pitch.place(shown.positions, shown.ball, { hidden: hiddenSet(), me: r.me, facing: r.facing, carrier: shown.carrier });
     pitch.overlays(overlayModel());
+  }
+
+  // The coach's view of one decision, drawn on the moment it was made: blue is what you did,
+  // green the best, gold a better idea. Used straight after a decision and in the replay.
+  function coachOverlay(e) {
+    const b = e.before;
+    const me = b.positions[r.me];
+    const o = { arrows: [], spots: [], lanes: [] };
+    const mids = midIds.map((m) => b.positions[m]).filter(Boolean);
+    if (mids.length) o.lineX = Math.max(...mids.map((p) => p.x)) + 0.5;
+    if (e.kind === 'move') {
+      const info = e.intentInfo || {};
+      if (dist(e.chosen.p, me) > 0.8) o.arrows.push({ from: me, to: e.chosen.p, color: COL.blue, short: 0.4 });
+      o.spots.push({ at: e.chosen.p, color: COL.blue, r: 1.8, label: dist(e.chosen.p, me) > 0.8 ? 'You' : null });
+      if (e.intent === 'show') o.lanes.push({ from: b.ball, to: e.chosen.p, color: info.ok ? COL.green : COL.red, dash: '0.8 0.5' });
+      if (e.intent === 'space') {
+        if (e.marker && dist(e.marker.from, e.marker.to) > 1) o.arrows.push({ from: e.marker.from, to: e.marker.to, color: COL.red, dashed: true, short: 0.8, width: 0.3 });
+        if (info.opened && b.positions[info.opened]) o.arrows.push({ from: b.ball, to: b.positions[info.opened], color: COL.green, dashed: true });
+      }
+      if (e.intent === 'next' && info.via && b.positions[info.via]) {
+        const c = info.ok ? COL.green : COL.red;
+        o.arrows.push({ from: b.ball, to: b.positions[info.via], color: c, dashed: true });
+        o.arrows.push({ from: b.positions[info.via], to: e.chosen.p, color: c, dashed: true });
+      }
+      if (e.bestIdea) o.spots.push({ at: e.bestIdea.p, color: COL.gold, r: 1.8, dashed: true, label: `Better: ${E.INTENTS[e.bestIdea.intent].label.toLowerCase()}` });
+      else if (e.bestIntent && e.mark < 9 && dist(e.bestIntent.p, e.chosen.p) > 1.5) {
+        o.spots.push({ at: e.bestIntent.p, color: COL.green, r: 1.8, dashed: true, label: 'Best spot' });
+        const bi = e.bestInfo || {};
+        if (e.intent === 'show') o.lanes.push({ from: b.ball, to: e.bestIntent.p, color: COL.green, dash: '0.8 0.5' });
+        if (e.intent === 'space' && bi.opened && b.positions[bi.opened] && bi.opened !== (info.opened || null)) o.arrows.push({ from: b.ball, to: b.positions[bi.opened], color: COL.green, dashed: true });
+        if (e.intent === 'next' && bi.via && b.positions[bi.via]) {
+          o.arrows.push({ from: b.ball, to: b.positions[bi.via], color: COL.green, dashed: true });
+          o.arrows.push({ from: b.positions[bi.via], to: e.bestIntent.p, color: COL.green, dashed: true });
+        }
+      }
+      return o;
+    }
+    const from = b.ball;
+    const target = (x) => (x && x.to ? b.positions[x.to] : null);
+    if (e.chosen.p) o.arrows.push({ from, to: e.chosen.p, color: COL.blue });
+    else if (target(e.chosen)) o.arrows.push({ from, to: target(e.chosen), color: COL.blue });
+    if (e.best && e.grade !== 'best') {
+      if (e.best.p) o.arrows.push({ from, to: e.best.p, color: COL.green, dashed: true });
+      else if (target(e.best)) o.arrows.push({ from, to: target(e.best), color: COL.green, dashed: true });
+    }
+    return o;
+  }
+  const legend = (e) => `<span class="ft-legend"><i style="background:${COL.blue}"></i>you <i style="background:${COL.green}"></i>best${e.bestIdea ? ` <i style="background:${COL.gold}"></i>better idea` : ''}</span>`;
+
+  function openCoach(entry, resume) {
+    coachEntry = entry; coachResume = resume;
+    phase = 'coach';
+    refresh();
+  }
+  function closeCoach() {
+    const go = coachResume;
+    coachEntry = null; coachResume = null;
+    if (go) go(); else nextTurn();
+  }
+  // After a decision: the coach's view comes up by itself when the mark is 6 or less.
+  function afterDecision(entry, resume) {
+    if (entry && hints() && r.status === 'playing' && !r.pending && typeof entry.mark === 'number' && entry.mark <= 6) openCoach(entry, resume);
+    else resume();
   }
 
   // ---------- the panel ----------
   function coachHtml() {
     if (!lastEntry || !lastEntry.grade) return '';
-    return `<div class="ft-coach ${GRADE_CLASS[lastEntry.grade]}"><span class="ft-grade">${E.GRADE_LABELS[lastEntry.grade]}</span><span>${hints() ? esc(lastEntry.tip) : `<span class="muted">${KIND_LABEL[lastEntry.kind]}. Tips are in the replay, or turn hints on.</span>`}</span></div>`;
+    const e = lastEntry;
+    const text = hints() ? esc(e.tip) : `<span class="muted">${kindText(e)}. Tips are in the replay, or turn hints on.</span>`;
+    const show = hints() && e.before ? '<button class="ft-showme" id="showme">Show me</button>' : '';
+    return `<div class="ft-coach ${GRADE_CLASS[e.grade]}">${markBadge(e)}<span class="grow">${text}</span>${show}</div>`;
   }
   function lookBtn() {
     if (!fogOn()) return '';
@@ -204,14 +286,15 @@ export function startTactics(id, { onExit }) {
         <p class="muted ft-level-note">${esc(lvl().blurb)}</p>
         <p class="ft-prompt"><b>${esc(sc.goal.replace('{passes}', r.passLimit))}</b></p>
         <button class="btn orange big block" id="start">Kick off</button>
-        <ol class="ft-how"><li><b>Move:</b> drag yourself to a spot where you can help.</li><li><b>Pass:</b> tap a teammate. You choose every pass.</li><li><b>Ball coming to you?</b> Look over your shoulder, then pick your first touch.</li></ol>
+        <ol class="ft-how"><li><b>Move:</b> drag yourself to a spot, then tap why: to get the ball, to make space, or for the next pass.</li><li><b>Pass:</b> tap a teammate. You choose every pass.</li><li><b>Ball coming to you?</b> Look over your shoulder, then pick your first touch.</li></ol>
         <p class="muted" style="font-size:15px">${esc(sc.blurb)}</p>
       </div>`;
     }
     if (phase === 'anim') return `${coachHtml()}<p class="ft-prompt muted">${esc(caption || '')}</p>`;
     if (phase === 'move') {
-      return `${coachHtml()}<p class="ft-prompt"><b>Your move.</b> Drag yourself to a better spot (inside the circle), or stay where you are. ${label(r.carrier)} has the ball.</p>
-        <div class="ft-actions"><button class="btn" id="stay">Stay here</button><button class="btn primary" id="go" ${moveTarget ? '' : 'disabled'}>Move there</button></div>`;
+      return `${coachHtml()}<p class="ft-prompt"><b>Your move.</b> ${esc(label(r.carrier))} has the ball. Drag yourself to a spot in the circle, or stay put. Then tap <b>why</b>:</p>
+        <div class="ft-intents">${E.INTENT_ORDER.map((k) => `<button data-intent="${k}"><b>${esc(E.INTENTS[k].label)}</b><small>${esc(E.INTENTS[k].sub)}</small></button>`).join('')}</div>
+        <p class="muted ft-movenote">${moveTarget ? 'Moving to the white circle.' : 'Staying where you are.'}</p>`;
     }
     if (phase === 'play') {
       const c = r.carrier === r.me ? '<b>You have the ball.</b>' : `<b>${esc(label(r.carrier))} has the ball.</b>`;
@@ -230,6 +313,12 @@ export function startTactics(id, { onExit }) {
         <div class="ft-actions">${lookBtn()}</div>
         <div class="ft-touch"><button data-touch="open">Open up<small>across your body, face forward</small></button><button data-touch="bounce">Bounce it<small>pass it first time</small></button><button data-touch="protect">Shield it<small>back to goal, keep it</small></button></div>`;
     }
+    if (phase === 'coach' && coachEntry) {
+      const e = coachEntry;
+      return `<div class="ft-coachhead"><div class="eyebrow">Coach's view · ${esc(kindText(e))}</div>${legend(e)}</div>
+        <div class="ft-coach ${GRADE_CLASS[e.grade]}">${markBadge(e, 'big')}<span class="grow">${esc(e.tip)}</span></div>
+        <button class="btn primary big block" id="coach-ok">Got it</button>`;
+    }
     if (phase === 'bounce') {
       return `${coachHtml()}<p class="ft-prompt"><b>Bounce it.</b> Tap the teammate to pass to first time (the glowing ones).</p>
         <div class="ft-actions"><button class="btn" id="cancel">Back</button></div>`;
@@ -240,8 +329,9 @@ export function startTactics(id, { onExit }) {
     const on = (sel, fn) => { const b = panelEl.querySelector(sel); if (b) b.addEventListener('click', fn); };
     on('#start', () => begin());
     panelEl.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('click', () => pickLevel(b.dataset.level)));
-    on('#stay', () => commitMove(shown.positions[r.me]));
-    on('#go', () => { if (moveTarget) commitMove(moveTarget); });
+    panelEl.querySelectorAll('[data-intent]').forEach((b) => b.addEventListener('click', () => commitMove(moveTarget || shown.positions[r.me], b.dataset.intent)));
+    on('#showme', () => { if (lastEntry) openCoach(lastEntry, phaseResume()); });
+    on('#coach-ok', () => closeCoach());
     on('#pass', () => { if (selected) commitPass(selected); });
     on('#loft', () => { lofted = !lofted; selected = null; refresh(); });
     on('#carry', () => { phase = 'carry'; moveTarget = null; selected = null; refresh(); });
@@ -326,8 +416,10 @@ export function startTactics(id, { onExit }) {
   function onUp() { dragging = false; }
   function refreshLight() {
     draw();
-    const go = panelEl.querySelector('#go') || panelEl.querySelector('#docarry');
+    const go = panelEl.querySelector('#docarry');
     if (go) go.disabled = !moveTarget;
+    const note = panelEl.querySelector('.ft-movenote');
+    if (note) note.textContent = moveTarget ? 'Moving to the white circle.' : 'Staying where you are.';
   }
 
   // ---------- animation ----------
@@ -368,6 +460,12 @@ export function startTactics(id, { onExit }) {
   }
   const paint = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
 
+  // Where to go back to after a "Show me" opened from the panel.
+  function phaseResume() {
+    const was = phase;
+    return () => { phase = was; refresh(); };
+  }
+
   async function pickLevel(d) {
     if (!E.DIFFICULTY[d]) return;
     difficulty = d;
@@ -399,18 +497,18 @@ export function startTactics(id, { onExit }) {
     refresh();
   }
 
-  async function commitMove(target) {
+  async function commitMove(target, intent) {
     phase = 'anim'; caption = 'Moving…';
     refresh();
     await paint();
-    const out = E.decideMove(r, target);
+    const out = E.decideMove(r, target, intent);
     if (!out) { nextTurn(); return; }
     lastEntry = out.entry;
     await animate(out.frames);
     if (!alive) return;
     if (r.status !== 'playing') { endRound(); return; }
-    phase = 'play'; options = null; selected = null;
-    refresh();
+    options = null; selected = null;
+    afterDecision(out.entry, () => { phase = 'play'; refresh(); });
   }
 
   async function commitPass(to) {
@@ -432,7 +530,7 @@ export function startTactics(id, { onExit }) {
     }
     refresh();
     await animate(out.frames);
-    nextTurn();
+    afterDecision(out.entry, nextTurn);
   }
 
   async function commitTouch(choice, bounceTo) {
@@ -445,7 +543,7 @@ export function startTactics(id, { onExit }) {
     lastEntry = out.entry;
     refresh();
     await animate(out.frames);
-    nextTurn();
+    afterDecision(out.entry, nextTurn);
   }
 
   async function commitCarry(target) {
@@ -457,7 +555,7 @@ export function startTactics(id, { onExit }) {
     lastEntry = out.entry;
     refresh();
     await animate(out.frames);
-    nextTurn();
+    afterDecision(out.entry, nextTurn);
   }
 
   async function commitHold() {
@@ -469,7 +567,7 @@ export function startTactics(id, { onExit }) {
     lastEntry = out.entry;
     refresh();
     await animate(out.frames);
-    nextTurn();
+    afterDecision(out.entry, nextTurn);
   }
 
   let result = null;
@@ -477,7 +575,7 @@ export function startTactics(id, { onExit }) {
     phase = 'done';
     const won = r.status === 'won';
     const stars = E.starsFor(r);
-    result = await completeTacticsRound({ scenarioId: sc.id, difficulty, stars, won, looked: r.stats.looked, receptions: r.stats.receptions });
+    result = await completeTacticsRound({ scenarioId: sc.id, difficulty, stars, won, looked: r.stats.looked, receptions: r.stats.receptions, rating: E.matchRating(r) });
     banner = `<div class="ft-banner ${won ? 'won' : 'lost'}">
       <div class="eyebrow">${won ? 'Through!' : 'Turned over'}</div>
       <h2>${esc(E.outcomeText(r))}</h2>
@@ -508,6 +606,14 @@ export function startTactics(id, { onExit }) {
       ? `You looked over your shoulder before <b>${r.stats.looked} of ${r.stats.receptions}</b> passes to you.`
       : 'The ball never came to you. Get into a spot where your team can find you.';
     const won = r.status === 'won';
+    const rating = E.matchRating(r);
+    const moves = h.filter((e) => e.kind === 'move' && e.intent);
+    const thinking = moves.length ? `<div class="card stack" style="gap:6px"><h3>Your thinking</h3>
+      ${E.INTENT_ORDER.filter((k) => moves.some((e) => e.intent === k)).map((k) => {
+    const list = moves.filter((e) => e.intent === k);
+    return `<div class="spread"><span>${esc(E.INTENTS[k].label)}</span><b>${list.filter((e) => e.intentOk).length} of ${list.length} worked</b></div>`;
+  }).join('')}
+      ${moves.some((e) => e.ideaBetter) ? '<p class="muted" style="font-size:14px">Tap a move below to see when another idea was better.</p>' : ''}</div>` : '';
     const idx = E.DIFFICULTY_ORDER.indexOf(difficulty);
     const up = E.DIFFICULTY[E.DIFFICULTY_ORDER[idx + 1]];
     const down = E.DIFFICULTY[E.DIFFICULTY_ORDER[idx - 1]];
@@ -525,14 +631,16 @@ export function startTactics(id, { onExit }) {
     summaryEl.innerHTML = `<div class="stack" style="max-width:720px;margin:0 auto">
       <div class="summary-hero"><div class="eyebrow">${won ? 'Through their press' : 'Round over'} · ${lvl().label}</div><h1>${esc(E.outcomeText(r))}</h1>
       <div style="margin:10px 0">${starRow(stars, true)}</div>
+      ${rating != null ? `<div class="ft-rating ${rating >= 8 ? 'hi' : rating >= 6 ? 'mid' : 'lo'}"><b>${rating.toFixed(1)}</b><span>Match rating${result && result.newBestRating ? ' · your best!' : ''}</span></div>` : ''}
       ${result ? `<div class="summary-xp">+${result.xp} XP</div>${result.bonus ? `<div class="muted">Includes +${result.bonus} XP for winning on ${lvl().label}</div>` : ''}${result.levelUp ? `<div class="event big" style="margin-top:8px">Level up! You're now level ${result.levelUp}</div>` : ''}` : ''}</div>
       ${result && result.badges.length ? `<div class="stack" style="gap:8px">${result.badges.map(badgeEvent).join('')}</div>` : ''}
       ${result && result.rewards.length ? `<div class="card" style="background:var(--orange-tint)"><b>New reward unlocked:</b> ${result.rewards.map((x) => esc(x.name)).join(', ')}. Equip it in Trophies.</div>` : ''}
       ${result && result.newCard ? `<div class="card" style="background:var(--green-tint)"><b>Card upgrade!</b> You now have a ${esc(result.newCard.name)} card.</div>` : ''}
       ${won ? levelCard : ''}
       <div class="card"><p>${habit}</p></div>
+      ${thinking}
       <div class="stack" style="gap:8px"><h3>Your decisions</h3>
-        ${h.map((e, i) => `<button class="ft-row" data-i="${i}"><span class="ft-grade ${GRADE_CLASS[e.grade]}">${E.GRADE_LABELS[e.grade]}</span><span class="ft-row-text"><b>${KIND_LABEL[e.kind]}.</b> ${esc(e.tip)}</span></button>`).join('')}
+        ${h.map((e, i) => `<button class="ft-row" data-i="${i}">${markBadge(e)}<span class="ft-row-text"><b>${esc(kindText(e))}.</b> ${esc(e.tip)}</span></button>`).join('')}
       </div>
       ${tips.length ? `<div class="card stack" style="gap:8px"><h3>Practise it</h3>${tips.map((d) => `<a class="btn block" href="#/drill/${d.id}">${esc(d.title)} drill</a>`).join('')}</div>` : ''}
       <div class="ft-actions"><button class="btn primary big" id="replay" ${h.length ? '' : 'disabled'}>Watch the replay</button><button class="btn orange big" id="again">Play again</button></div>
@@ -553,32 +661,13 @@ export function startTactics(id, { onExit }) {
     const show = () => {
       const e = h[i];
       const b = e.before;
-      const me = b.positions[r.me];
-      const o = {};
-      const mids = midIds.map((m) => b.positions[m]);
-      o.lineX = Math.max(...mids.map((p) => p.x)) + 0.5;
-      o.arrows = []; o.spots = [];
-      const blue = '#7CC4FF'; const green = '#4ADE80';
-      if (e.kind === 'move') {
-        if (Math.hypot(e.chosen.p.x - me.x, e.chosen.p.y - me.y) > 0.8) o.arrows.push({ from: me, to: e.chosen.p, color: blue, short: 0.4 });
-        o.spots.push({ at: e.chosen.p, color: blue, r: 1.8, label: 'You' });
-        if (Math.hypot(e.best.p.x - e.chosen.p.x, e.best.p.y - e.chosen.p.y) > 1.5) o.spots.push({ at: e.best.p, color: green, r: 1.8, dashed: true, label: 'Best spot' });
-      } else {
-        const from = b.ball;
-        const target = (x) => (x.to ? b.positions[x.to] : null);
-        if (e.chosen.p) o.arrows.push({ from, to: e.chosen.p, color: blue });
-        else if (target(e.chosen)) o.arrows.push({ from, to: target(e.chosen), color: blue });
-        if (e.best && e.grade !== 'best') {
-          if (e.best.p) o.arrows.push({ from, to: e.best.p, color: green, dashed: true });
-          else if (target(e.best)) o.arrows.push({ from, to: target(e.best), color: green, dashed: true });
-        }
-      }
+      const o = coachOverlay(e);
       pitch.place(b.positions, b.ball, { hidden: new Set(), me: r.me, facing: b.facing, carrier: b.carrier });
       pitch.overlays(o);
       const p = panelEl;
       const bestText = e.kind === 'touch' && e.best ? ` <span class="muted">Best: ${e.best.choice === 'open' ? 'open up' : e.best.choice === 'protect' ? 'shield it' : 'bounce it'}.</span>` : '';
-      p.innerHTML = `<div class="spread"><div class="eyebrow">Replay · decision ${i + 1} of ${h.length}</div><span class="muted" style="font-size:13px"><span style="color:#2563EB;font-weight:800">Blue</span> = you, <span style="color:#16794A;font-weight:800">green dashes</span> = best</span></div>
-        <div class="ft-coach ${GRADE_CLASS[e.grade]}"><span class="ft-grade">${E.GRADE_LABELS[e.grade]}</span><span><b>${KIND_LABEL[e.kind]}.</b> ${esc(e.tip)}${bestText}</span></div>
+      p.innerHTML = `<div class="ft-coachhead"><div class="eyebrow">Replay · decision ${i + 1} of ${h.length}</div>${legend(e)}</div>
+        <div class="ft-coach ${GRADE_CLASS[e.grade]}">${markBadge(e, 'big')}<span class="grow"><b>${esc(kindText(e))}.</b> ${esc(e.tip)}${bestText}</span></div>
         <p class="muted" style="font-size:14px">The replay shows everyone, including players who were behind you.</p>
         <div class="ft-actions"><button class="btn" id="prev" ${i === 0 ? 'disabled' : ''}>Back</button><button class="btn primary" id="next" ${i >= h.length - 1 ? 'disabled' : ''}>Next</button><button class="btn" id="done">Done</button></div>`;
       p.querySelector('#prev').addEventListener('click', () => { i -= 1; show(); });

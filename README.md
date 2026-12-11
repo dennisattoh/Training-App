@@ -44,7 +44,9 @@ A turn-based decision game: learn a skill in a drill, then use it in a match sit
 - Each turn: move yourself (inside a circle), then choose the pass. Both teams react after every action.
 - When the ball comes to you: look over your shoulder (your blind side is hidden until you do), then choose your first touch: open up, bounce it first time, or shield it.
 - Passes are settled by who reaches the ball first, so results are predictable and the lesson is the decision.
-- Every decision is graded against the other options, with a tip; a replay shows the best option and the players who were behind you.
+- Every decision is graded against the other options and gets a mark out of 10, with a tip; each round ends with a match rating (the average mark). A replay shows the best option and the players who were behind you.
+- Every move asks why: **Get the ball** (so they can pass to you), **Make space** (pull your marker away) or **Next pass** (ready for the one after). The game checks whether the run did what you said, and whether another idea was better here.
+- When a mark is 6 or less, the **coach's view** freezes the moment of the decision: blue is what you did, green the best spot or pass, gold a better idea. "Show me" opens it for any decision.
 - Three difficulties, all open from the start: **Easy** (they are a step slower, mark looser and you get 2 extra passes), **Medium** (a proper match press) and **Hard** (quicker, tighter marking, 1 pass fewer). Stars are kept for each one, and a win offers the next level up.
 - Stars and XP feed the player card, levels and three badges (Through the press, Perfect plan, Pressure proof for wins on Hard); a win on Medium or Hard earns bonus XP. Stats appear in Trophies. Scenarios can be browsed by moment of the game or by skill, each skill linked to its drill. The other eleven scenarios show as coming soon.
 

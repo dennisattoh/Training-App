@@ -727,7 +727,8 @@ export function decidePass(r, toId, lofted = false) {
   if (!out.res.ok) chosen = Object.assign({}, chosen, { ok: false, by: out.res.by });
   const best = options.reduce((a, b) => (b.value > a.value ? b : a), options[0]);
   const grade = gradeChoice(options, chosen, riskyPass);
-  const entry = { kind: 'pass', before: snapshot(before), chosen, best, grade, tip: passTip(before, chosen, best, grade) };
+  const mark = markFor(grade, best.value - chosen.value);
+  const entry = { kind: 'pass', before: snapshot(before), chosen, best, grade, mark, tip: passTip(before, chosen, best, grade) };
   record(r, entry);
   return Object.assign({ entry }, out);
 }
@@ -758,7 +759,8 @@ export function decideTouch(r, choice, bounceTo) {
   if (r.status === 'lost' && r.outcome && r.outcome.reason !== 'passes') chosen = Object.assign({}, chosen, { ok: false });
   const best = options.reduce((a, b) => (b.value > a.value ? b : a), options[0]);
   const grade = gradeChoice(options, chosen, (o) => !!o.risky);
-  const entry = { kind: 'touch', before: snapshot(before), chosen, best, grade, looked, tip: touchTip(before, chosen, best, grade, looked) };
+  const mark = markFor(grade, best.value - chosen.value);
+  const entry = { kind: 'touch', before: snapshot(before), chosen, best, grade, mark, looked, tip: touchTip(before, chosen, best, grade, looked) };
   record(r, entry);
   return Object.assign({ entry }, out);
 }
@@ -799,7 +801,7 @@ export function decideCarry(r, target) {
   const tip = !ok ? `Tackled on the run. Better: ${describe(before, best)}.`
     : grade === 'best' ? (chosen.won ? 'You carried it through their press!' : 'Good carry into space.')
       : `Better: ${describe(before, best)}. ${reasonFor(before, best)}`;
-  return Object.assign({ entry: record(r, { kind: 'carry', before: snapshot(before), chosen, best, grade, tip }) }, out);
+  return Object.assign({ entry: record(r, { kind: 'carry', before: snapshot(before), chosen, best, grade, mark: markFor(grade, best.value - chosen.value), tip }) }, out);
 }
 
 export function decideHold(r) {
@@ -813,26 +815,73 @@ export function decideHold(r) {
   const grade = gradeChoice(options.concat([chosen]), chosen, () => false);
   const tip = !ok ? 'They crowded you out. Keep the ball moving.'
     : grade === 'best' ? 'Nothing was on, so you kept it.' : `Keeping it lets them close you down. Better: ${describe(before, best)}.`;
-  return Object.assign({ entry: record(r, { kind: 'hold', before: snapshot(before), chosen, best, grade, tip }) }, out);
+  return Object.assign({ entry: record(r, { kind: 'hold', before: snapshot(before), chosen, best, grade, mark: markFor(grade, best.value - chosen.value), tip }) }, out);
 }
 
 // Where should you stand? Each spot you could run to is tried out: after the move, how good
-// is the best pass his team can play (to him or anyone else your run frees up)?
-export function spotValue(r, spot) {
+// is the best pass your team can play (to you or anyone else your run frees up)? Each spot is
+// also scored for the three ideas behind a run:
+//   show   get the ball: how good is a pass to you from there?
+//   space  make space: how good is the best pass to a teammate once you have moved?
+//   next   next pass: if the ball goes to a teammate first, how good is his pass on to you?
+export const INTENTS = {
+  show: { id: 'show', label: 'Get the ball', sub: 'so they can pass to me', idea: 'showing for the ball' },
+  space: { id: 'space', label: 'Make space', sub: 'pull my marker away', idea: 'making space' },
+  next: { id: 'next', label: 'Next pass', sub: 'ready for the one after', idea: 'getting ready for the next pass' },
+};
+export const INTENT_ORDER = ['show', 'space', 'next'];
+const NEXT_DISCOUNT = 0.9; // a pass two moves away is worth a little less
+
+function markerOf(r) {
+  const m = awayList(r).find((a) => a.behave && a.behave.type === 'mark' && a.behave.mark === r.me);
+  return m || nearestAway(r, r.players[r.me], { field: true }).p;
+}
+
+export function spotEval(r, spot, { intents = true } = {}) {
   const sim = cloneRound(r);
   moveMe(sim, spot);
-  if (sim.status !== 'playing') return { value: -1, toMe: null };
+  const at = pos(sim.players[sim.me]);
+  if (sim.status !== 'playing') return { value: -1, vShow: -2, vSpace: -2, vNext: -2, toMe: null, at };
   const options = passOptions(sim, { deep: false });
   const top = options.length ? options.reduce((a, b) => (b.value > a.value ? b : a)) : null;
-  const best = top ? top.value : 0;
   const toMe = options.find((o) => o.to === sim.me && !o.lofted) || null;
-  const at = sim.players[sim.me];
-  let value = best + (toMe && toMe.ok && at.x >= r.ball.x - 3 ? 0.3 : 0);
+  let value = (top ? top.value : 0) + (toMe && toMe.ok && at.x >= r.ball.x - 3 ? 0.3 : 0);
   const partner = homeList(sim).find((p) => p.behave && p.behave.type === 'pivot');
   if (partner && dist(partner, at) < 6) value -= 0.3;
   if (at.x < r.ball.x - 3) value -= 0.6;
   if (at.x < 6) value -= 0.8;
-  return { value, toMe, bestTo: top && top.ok ? top.to : null, at: pos(sim.players[sim.me]) };
+  const out = { value, toMe, bestTo: top && top.ok ? top.to : null, at };
+  if (!intents) return out;
+  const others = options.filter((o) => o.to !== sim.me && o.ok);
+  const topOther = others.length ? others.reduce((a, b) => (b.value > a.value ? b : a)) : null;
+  out.vShow = toMe && toMe.ok ? toMe.value : -1;
+  out.vSpace = topOther ? topOther.value : -1;
+  out.spaceTo = topOther ? topOther.to : null;
+  out.clear = others.filter((o) => o.margin >= LABEL_LIMIT).map((o) => `${o.to}${o.lofted ? '^' : ''}`);
+  out.margins = {};
+  others.forEach((o) => { if (!o.lofted) out.margins[o.to] = o.margin; });
+  const mk = markerOf(r);
+  if (mk) out.marker = { id: mk.id, at: pos(sim.players[mk.id]) };
+  // Next pass: try the two best passes to teammates, then the pass from him on to you.
+  out.vNext = -1; out.via = null; out.nextBlock = null;
+  others.filter((o) => !o.lofted && o.margin >= 0).sort((a, b) => b.value - a.value).slice(0, 2).forEach((o) => {
+    const s2 = cloneRound(sim);
+    doPass(s2, o.to, false, { sim: true });
+    if (s2.status !== 'playing' || s2.pending) return;
+    const res = resolvePass(s2, s2.ball, s2.me, false);
+    if (!res.ok) { if (!out.nextBlock) out.nextBlock = { via: o.to, by: res.by }; return; }
+    const s3 = cloneRound(s2);
+    const { res: res3 } = doPass(s3, s3.me, false, { sim: true });
+    const sc = scoreAfterPass(s2, s3, res3, s3.me);
+    if (!sc.ok) return;
+    const v = sc.value * NEXT_DISCOUNT;
+    if (v > out.vNext) { out.vNext = v; out.via = o.to; out.nextMargin = sc.margin; }
+  });
+  return out;
+}
+
+export function spotValue(r, spot) {
+  return spotEval(r, spot, { intents: false });
 }
 
 export function spotCandidates(r) {
@@ -849,31 +898,137 @@ export function spotCandidates(r) {
   return spots;
 }
 
-export function decideMove(r, target) {
+const vOf = (e, intent) => (intent === 'show' ? e.vShow : intent === 'space' ? e.vSpace : e.vNext);
+
+// Did the run do what he said it was for?
+function intentResult(r, intent, mine, stay) {
+  if (intent === 'show') {
+    if (mine.toMe && mine.toMe.ok && mine.toMe.margin >= LABEL_LIMIT) return { ok: true };
+    return { ok: false, by: mine.toMe ? mine.toMe.by : null, far: !mine.toMe };
+  }
+  if (intent === 'space') {
+    let opened = null; let gain = 0;
+    Object.entries(mine.margins).forEach(([id, m]) => {
+      const before = stay.margins[id] != null ? stay.margins[id] : -1;
+      if (m >= LABEL_LIMIT && m - before > gain) { gain = m - before; opened = id; }
+    });
+    const newClear = mine.clear.filter((k) => !stay.clear.includes(k)).length;
+    const better = mine.vSpace >= stay.vSpace + 0.2;
+    const ok = (better || newClear > 0) && mine.vSpace > -1;
+    const followed = mine.marker && stay.marker && dist(mine.marker.at, stay.marker.at) >= 1.5;
+    return { ok, opened: opened || (ok ? mine.spaceTo : null), followed, marker: mine.marker ? mine.marker.id : null };
+  }
+  if (mine.via && mine.nextMargin >= LABEL_LIMIT) return { ok: true, via: mine.via };
+  return { ok: false, via: mine.nextBlock ? mine.nextBlock.via : null, by: mine.nextBlock ? mine.nextBlock.by : null };
+}
+
+function moveTip(r, intent, res, ideaBetter, betterSpot, bestRes) {
+  const lbl = (id) => (r.players[id] ? r.players[id].label : 'a defender');
+  let a;
+  if (intent === 'show') {
+    if (res.ok) a = 'You showed for it: the ball can reach you.';
+    else if (res.far) a = 'You wanted the ball, but you were too far away for a pass.';
+    else a = `You wanted the ball, but ${lbl(res.by)} blocks the pass to you. Step out of his shadow.`;
+  } else if (intent === 'space') {
+    if (res.ok && res.followed && res.opened) a = `You made space: ${lbl(res.marker)} followed you and the pass to ${nameNum(r, res.opened)} opened up.`;
+    else if (res.ok && res.opened) a = `You made space: the pass to ${nameNum(r, res.opened)} opened up.`;
+    else if (res.ok) a = 'You made space for your team.';
+    else if (!res.followed && res.marker) a = `You wanted to make space, but ${lbl(res.marker)} didn't follow you and nobody came free.`;
+    else a = 'You wanted to make space, but nobody came free.';
+  } else if (res.ok) a = `You're ready for the next pass: if it goes to ${nameNum(r, res.via)}, he can find you.`;
+  else if (res.via && res.by) a = `If it goes to ${nameNum(r, res.via)} next, ${lbl(res.by)} blocks his pass to you.`;
+  else a = 'You wanted the next pass, but nobody could find you after it.';
+  let b = '';
+  if (ideaBetter) b = ` Here, ${INTENTS[ideaBetter].idea} was the better idea.`;
+  else if (betterSpot && res.ok) b = ' The green circle is an even better spot for it.';
+  else if (betterSpot) {
+    const lbl2 = (id) => (r.players[id] ? r.players[id].label : 'your marker');
+    if (intent === 'show') b = ' From the green circle, the ball can reach you.';
+    else if (intent === 'space' && bestRes && bestRes.opened) b = ` From the green circle, ${bestRes.followed ? `${lbl2(bestRes.marker)} follows you and ` : ''}${nameNum(r, bestRes.opened)} comes free.`;
+    else if (intent === 'next' && bestRes && bestRes.via) b = ` From the green circle, ${nameNum(r, bestRes.via)} can find you after the next pass.`;
+    else b = ' The green circle shows a better spot for it.';
+  }
+  return a + b;
+}
+
+export function decideMove(r, target, intent = 'show') {
+  if (!INTENTS[intent]) intent = 'show';
   const before = cloneRound(r);
   const spot = clampRun(before, target);
-  const candidates = spotCandidates(before).map((p) => Object.assign({ p }, spotValue(before, p)));
-  const mine = spotValue(before, spot);
-  const best = candidates.concat([Object.assign({ p: spot }, mine)]).reduce((a, b) => (b.value > a.value ? b : a));
+  const candidates = spotCandidates(before).map((p) => Object.assign({ p }, spotEval(before, p)));
+  const stay = candidates[0];
+  const mine = Object.assign({ p: spot }, spotEval(before, spot));
+  const all = candidates.concat([mine]);
+  const best = all.reduce((a, b) => (b.value > a.value ? b : a));
+  const bestFor = {};
+  INTENT_ORDER.forEach((k) => { bestFor[k] = all.reduce((a, b) => (vOf(b, k) > vOf(a, k) ? b : a)); });
   const out = moveMe(r, spot);
   if (!out) return null;
+  const gap = best.value - mine.value;
   let grade;
-  if (mine.value >= best.value - 0.15) grade = 'best';
-  else if (mine.value >= best.value - 0.6) grade = 'good';
+  if (gap <= 0.15) grade = 'best';
+  else if (gap <= 0.6) grade = 'good';
   else grade = 'ok';
-  let tip;
-  if (grade === 'best') {
-    if (mine.toMe && mine.toMe.ok && mine.toMe.margin >= 0.2) tip = 'Great spot: a clear passing angle to you.';
-    else if (mine.bestTo && mine.bestTo !== before.me) tip = `Great spot: it keeps a pass open to ${nameNum(before, mine.bestTo)}.`;
-    else tip = 'Great spot.';
-  }
-  else if (mine.toMe && !mine.toMe.ok && best.toMe && best.toMe.ok) {
-    const blocker = before.players[mine.toMe.by];
-    tip = `Step out of ${blocker ? blocker.label : 'their'}${blocker ? "'s" : ''} shadow so the ball can reach you. The ghost shows a better spot.`;
-  } else if (best.p.x < spot.x - 3) tip = 'Dropping deeper pulls your marker with you and opens a lane. The ghost shows a better spot.';
-  else tip = 'The ghost shows a better spot to give your team an option.';
-  const entry = record(r, { kind: 'move', before: snapshot(before), chosen: { kind: 'move', p: spot, value: mine.value }, best: { kind: 'move', p: best.p, value: best.value }, grade, tip });
+  const res = intentResult(before, intent, mine, stay);
+  // Was it the right idea? Look at the spots where each idea works. If the best spot for his
+  // idea is clearly worse for the team than the best spot of all, the idea that spot fulfils
+  // was the better one.
+  const works = {};
+  INTENT_ORDER.forEach((k) => {
+    const ok = all.filter((c) => intentResult(before, k, c, stay).ok);
+    works[k] = ok.length ? ok.reduce((a, b) => (b.value > a.value ? b : a)) : null;
+  });
+  const bestIdeas = INTENT_ORDER.filter((k) => works[k] && works[k].value >= best.value - 0.15);
+  const mineWorks = works[intent] ? works[intent].value : -Infinity;
+  const ideaBetter = !bestIdeas.includes(intent) && bestIdeas.length && best.value - mineWorks > 0.6 ? bestIdeas[0] : null;
+  // The best spot for his idea: where the idea works best (or, if it works nowhere, comes closest).
+  const okSpots = all.filter((c) => intentResult(before, intent, c, stay).ok);
+  if (okSpots.length) bestFor[intent] = okSpots.reduce((a, b) => (vOf(b, intent) > vOf(a, intent) ? b : a));
+  const betterSpot = !ideaBetter && dist(bestFor[intent].p, spot) > 2
+    && ((okSpots.length && !res.ok) || vOf(bestFor[intent], intent) - vOf(mine, intent) > 0.25);
+  let mark = markFor(grade, gap);
+  if (res.ok) mark += 1; else mark -= 2;
+  if (ideaBetter) mark -= 1;
+  mark = Math.max(1, Math.min(10, mark));
+  const showBetter = betterSpot && mark < 9;
+  const bestRes = showBetter ? intentResult(before, intent, bestFor[intent], stay) : null;
+  const entry = record(r, {
+    kind: 'move', intent, intentOk: res.ok, intentInfo: res, ideaBetter,
+    before: snapshot(before),
+    chosen: { kind: 'move', p: spot, value: mine.value },
+    best: { kind: 'move', p: best.p, value: best.value },
+    bestIntent: { p: bestFor[intent].p },
+    bestIdea: ideaBetter ? { intent: ideaBetter, p: bestFor[ideaBetter].p } : null,
+    marker: res.marker && stay.marker && mine.marker ? { id: res.marker, from: stay.marker.at, to: mine.marker.at } : null,
+    grade: gradeFromMark(mark), mark,
+    tip: moveTip(before, intent, res, ideaBetter, showBetter, bestRes),
+    showBetter,
+    bestInfo: bestRes && bestRes.ok ? { opened: bestRes.opened || null, via: bestRes.via || null } : null,
+  });
   return Object.assign({ entry }, out);
+}
+
+// ---------- marks out of 10 ----------
+export function markFor(grade, gap = 0) {
+  if (grade === 'lost') return 2;
+  if (grade === 'risky') return gap <= 0.15 ? 5 : 4;
+  if (grade === 'best') return gap <= 0.05 ? 10 : 9;
+  if (grade === 'good') return gap <= 0.4 ? 8 : 7;
+  if (grade === 'safe') return gap <= 1.5 ? 6 : 5;
+  if (grade === 'ok') return gap <= 1.0 ? 6 : 5;
+  return 5;
+}
+export function gradeFromMark(m) {
+  if (m >= 9) return 'best';
+  if (m >= 7) return 'good';
+  if (m >= 5) return 'ok';
+  return 'poor';
+}
+// The match rating: the average mark of every decision, like a player rating after a game.
+export function matchRating(r) {
+  const marks = r.history.map((h) => h.mark).filter((m) => typeof m === 'number');
+  if (!marks.length) return null;
+  return Math.round((10 * marks.reduce((a, b) => a + b, 0)) / marks.length) / 10;
 }
 
 // ---------- summary ----------
@@ -895,4 +1050,4 @@ export function outcomeText(r) {
   return '';
 }
 
-export const GRADE_LABELS = { best: 'Best', good: 'Good', safe: 'Safe', ok: 'Could be better', risky: 'Risky', lost: 'Lost it' };
+export const GRADE_LABELS = { best: 'Best', good: 'Good', safe: 'Safe', ok: 'Could be better', poor: 'Missed it', risky: 'Risky', lost: 'Lost it' };

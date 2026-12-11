@@ -30,7 +30,8 @@ function defaultProgress() {
 }
 function defaultTactics() {
   // best: top stars per scenario at any difficulty; levels: top stars per scenario at each difficulty.
-  return { rounds: 0, wins: 0, best: {}, levels: {}, hardWins: 0, looked: 0, receptions: 0, threeStars: 0 };
+  // bestRating: top match rating per scenario.
+  return { rounds: 0, wins: 0, best: {}, levels: {}, hardWins: 0, looked: 0, receptions: 0, threeStars: 0, bestRating: {} };
 }
 
 export async function loadState() {
