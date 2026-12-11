@@ -184,18 +184,20 @@ export function createPitch(host, { onDown, onMove, onUp, view = { from: 0, to: 
     (o.lanes || []).forEach((ln) => {
       line(under, ln.from, ln.to, { stroke: ln.color, 'stroke-width': 0.42, 'stroke-opacity': 0.9, 'stroke-linecap': 'round', 'stroke-dasharray': ln.dash || null });
     });
-    // Where players are heading: a thin arrow from each to a faint dot where he will be.
+    // Where players are heading: a thin arrow from each to a faint dot where he will be. The
+    // line starts under the player's own dot, so even a short move shows which way he goes.
     (o.paths || []).forEach((pth) => {
       const A = map(pth.from); const B = map(pth.to);
       const dx = B.x - A.x; const dy = B.y - A.y; const len = Math.hypot(dx, dy) || 1;
       const ux = dx / len; const uy = dy / len;
       el('circle', { cx: f2(B.x), cy: f2(B.y), r: 1.1, fill: pth.color, 'fill-opacity': 0.3, stroke: pth.color, 'stroke-width': 0.16, 'stroke-opacity': 0.95, class: 'ft-path-end' }, under);
-      if (len < 2.6) return;
-      const a = { x: A.x + ux * 1.3, y: A.y + uy * 1.3 };
-      const end = { x: B.x - ux * 1.9, y: B.y - uy * 1.9 };
-      el('line', { x1: f2(a.x), y1: f2(a.y), x2: f2(end.x), y2: f2(end.y), stroke: pth.color, 'stroke-width': 0.24, 'stroke-opacity': 0.95, 'stroke-linecap': 'round', class: 'ft-path' }, under);
-      const sz = 0.75;
-      el('polygon', { points: `${f2(end.x + ux * sz)},${f2(end.y + uy * sz)} ${f2(end.x - uy * sz * 0.6)},${f2(end.y + ux * sz * 0.6)} ${f2(end.x + uy * sz * 0.6)},${f2(end.y - ux * sz * 0.6)}`, fill: pth.color, 'fill-opacity': 0.95 }, under);
+      // The arrowhead pokes out of the far side of the dot, so it shows past the player's own
+      // dot even when he only moves a couple of metres.
+      const sz = 0.7;
+      const tip = { x: B.x + ux * (1.1 + sz * 0.55), y: B.y + uy * (1.1 + sz * 0.55) };
+      const base = { x: tip.x - ux * sz, y: tip.y - uy * sz };
+      el('line', { x1: f2(A.x), y1: f2(A.y), x2: f2(base.x), y2: f2(base.y), stroke: pth.color, 'stroke-width': 0.26, 'stroke-opacity': 0.95, 'stroke-linecap': 'round', class: 'ft-path' }, under);
+      el('polygon', { points: `${f2(tip.x)},${f2(tip.y)} ${f2(base.x - uy * sz * 0.6)},${f2(base.y + ux * sz * 0.6)} ${f2(base.x + uy * sz * 0.6)},${f2(base.y - ux * sz * 0.6)}`, fill: pth.color, 'fill-opacity': 0.95 }, under);
     });
     if (o.runCircle) circle(under, o.runCircle.at, o.runCircle.r, { fill: 'rgba(255,255,255,0.10)', stroke: '#FFFFFF', 'stroke-width': 0.2, 'stroke-dasharray': '0.8 0.6' });
     (o.ghosts || []).forEach((g) => {

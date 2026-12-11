@@ -24,6 +24,9 @@ const TIME_FREE = 4.0; // this much room after a touch: turn and run with it
 const TIME_TACKLE = 1.5; // taking a touch with an opponent this close gets you tackled
 const TURN_THROUGH = 3.0; // room a teammate who has turned needs to count as through
 const TIME_EXTRA = 0.3; // a touch to control it gives them this long to close in
+// Your teammate on the ball always takes a moment to control it and look up before he passes,
+// so everyone moves even if you stay put; a longer run than this gives them longer still.
+export const TIMING = { onBall: 0.7 };
 export const CALLS = {
   man: { id: 'man', label: 'Man on!', sub: 'shield it, play safe' },
   turn: { id: 'turn', label: 'Turn!', sub: 'you have room to turn' },
@@ -736,7 +739,7 @@ export function moveMe(r, target, { swap = false } = {}) {
   const from = pos(me);
   const to = clampRun(r, target);
   const d = dist(me, to);
-  const T = d / SPEED.me + 0.1;
+  const T = Math.max(d / SPEED.me + 0.1, TIMING.onBall);
   me.x = to.x; me.y = to.y;
   const ctx = { ball: pos(r.ball), carrierId: r.carrier, backward: false };
   const partner = swap ? partnerOf(r) : null;
