@@ -70,6 +70,48 @@ const goalKickMirror = {
   ],
 };
 
+// Scenario 7: their goal kick, your team presses. The mirror of scenario 1: they play the same
+// 3-4-1 and build up towards your goal (x = 0); your team presses as they pressed you.
+const pressGoalKick = {
+  id: 'press-goal-kick',
+  num: 7,
+  moment: 'out',
+  playable: true,
+  mode: 'press',
+  title: 'Press their goal kick',
+  position: 'Pivot',
+  skills: ['press', 'scan'],
+  blurb: 'They play out from the back in your shape. Your team presses: striker on their centre-backs, wide midfielders jumping, pivots marking theirs.',
+  goal: 'Win the ball back, or force a long kick, before they play through your midfield. They get {passes} passes.',
+  passLimit: 7,
+  me: 'h-rcm',
+  myMan: 'a-pvB',
+  view: { from: 23, to: 73, anchor: 'their' },
+  players: [
+    { id: 'h-gk', team: 'home', role: 'gk', num: 1, label: 'your keeper', start: { x: 3, y: 23 }, behave: { type: 'keeper' } },
+    { id: 'h-cb', team: 'home', role: 'cb', line: 'back', num: 5, label: 'your centre-back', start: { x: 23, y: 23 }, press: { x: 32.5, y: 23 }, behave: { type: 'mark', mark: 'a-st', tight: 1.8 } },
+    { id: 'h-lcb', team: 'home', role: 'wcb', line: 'back', num: 3, label: 'your left centre-back', start: { x: 29, y: 8 }, press: { x: 46, y: 6 }, behave: { type: 'mark', mark: 'a-wmT', tight: 2.4, maxX: 52 } },
+    { id: 'h-rcb', team: 'home', role: 'wcb', line: 'back', num: 2, label: 'your right centre-back', start: { x: 29, y: 38 }, press: { x: 46, y: 40 }, behave: { type: 'mark', mark: 'a-wmB', tight: 2.4, maxX: 52 } },
+    { id: 'h-lcm', team: 'home', role: 'pivot', line: 'mid', num: 6, label: 'your partner', start: { x: 40, y: 18 }, press: { x: 54.5, y: 16.5 }, behave: { type: 'mark', mark: 'a-pvT', tight: 2.0 } },
+    { id: 'h-rcm', team: 'home', role: 'pivot', line: 'mid', num: 8, label: 'you', start: { x: 40, y: 28 }, press: { x: 54.5, y: 28.5 }, behave: { type: 'me' } },
+    { id: 'h-lwm', team: 'home', role: 'wm', line: 'mid', num: 11, label: 'your left wide midfielder', start: { x: 42, y: 9 }, press: { x: 57, y: 12 }, behave: { type: 'jump', watch: 'a-wcbT', wide: 'a-wmT', hold: 0.45 } },
+    { id: 'h-rwm', team: 'home', role: 'wm', line: 'mid', num: 7, label: 'your right wide midfielder', start: { x: 42, y: 37 }, press: { x: 57, y: 34 }, behave: { type: 'jump', watch: 'a-wcbB', wide: 'a-wmB', hold: 0.45 } },
+    { id: 'h-st', team: 'home', role: 'st', line: 'front', num: 9, label: 'your striker', start: { x: 42, y: 23 }, press: { x: 55.5, y: 23 }, behave: { type: 'lead', shadow: ['a-pvT', 'a-pvB'] } },
+
+    { id: 'a-gk', team: 'away', role: 'gk', num: 1, label: 'their keeper', start: { x: 70.5, y: 23 }, behave: { type: 'keeper' } },
+    { id: 'a-cb', team: 'away', role: 'cb', num: 5, label: 'their centre-back', start: { x: 66.5, y: 23 }, behave: { type: 'support', base: { x: 66.5, y: 23 }, push: 0.3, slide: 0.2 } },
+    { id: 'a-wcbT', team: 'away', role: 'wcb', num: 2, label: 'their right centre-back', start: { x: 65.5, y: 8 }, behave: { type: 'support', base: { x: 65.5, y: 8 }, push: 0.3, slide: 0.15 } },
+    { id: 'a-wcbB', team: 'away', role: 'wcb', num: 3, label: 'their left centre-back', start: { x: 65.5, y: 38 }, behave: { type: 'support', base: { x: 65.5, y: 38 }, push: 0.3, slide: 0.15 } },
+    { id: 'a-pvT', team: 'away', role: 'pivot', num: 8, label: "their other pivot", start: { x: 57, y: 17 }, behave: { type: 'support', base: { x: 57, y: 17 }, push: 0.45, slide: 0.25 } },
+    { id: 'a-pvB', team: 'away', role: 'pivot', num: 6, label: 'your man (their 6)', start: { x: 57, y: 28 }, behave: { type: 'support', base: { x: 57, y: 28 }, push: 0.45, slide: 0.25 } },
+    { id: 'a-wmT', team: 'away', role: 'wm', num: 7, label: 'their right wide midfielder', start: { x: 49, y: 4 }, behave: { type: 'support', base: { x: 49, y: 4 }, push: 0.45, slide: 0.08 } },
+    { id: 'a-wmB', team: 'away', role: 'wm', num: 11, label: 'their left wide midfielder', start: { x: 49, y: 42 }, behave: { type: 'support', base: { x: 49, y: 42 }, push: 0.45, slide: 0.08 } },
+    { id: 'a-st', team: 'away', role: 'st', num: 9, label: 'their striker', start: { x: 35, y: 23 }, behave: { type: 'support', base: { x: 35, y: 23 }, short: { x: 44, y: 23 }, push: 0.35, slide: 0.2 } },
+  ],
+  // They push up to press; their keeper plays it short (to a different player from round to round).
+  leadIn: { from: 'a-gk', options: [{ to: 'a-wcbB', weight: 0.5 }, { to: 'a-cb', weight: 0.25 }, { to: 'a-wcbT', weight: 0.25 }] },
+};
+
 // The full library from the plan. Only playable ones can be started; the rest show as coming soon.
 export const SCENARIOS = [
   goalKickMirror,
@@ -78,7 +120,7 @@ export const SCENARIOS = [
   { id: 'break-midfield', num: 4, moment: 'in', title: 'Breaking the midfield line', position: 'Pivot, the higher one', skills: ['rotate', 'scan', 'disguise'], blurb: 'A compact mid-block with their wide midfielders tucked in.' },
   { id: 'lone-striker', num: 5, moment: 'in', title: 'Supporting a lone striker', position: 'Pivot', skills: ['spread', 'disguise'], blurb: 'A deep block, wide midfielders dropped to make five.' },
   { id: 'lost-midfield', num: 6, moment: 'lost', title: 'Lost it in midfield', position: 'Pivot', skills: ['press'], blurb: 'They try to counter-attack. Win it back or stop the forward pass.' },
-  { id: 'press-goal-kick', num: 7, moment: 'out', title: 'Press their goal kick', position: 'Pivot or striker', skills: ['press'], blurb: 'Step up on a trigger while your partner covers.' },
+  pressGoalKick,
   { id: 'mid-block', num: 8, moment: 'out', title: 'Mid-block shape', position: 'Pivot', skills: ['press'], blurb: 'Screen the middle. One steps, one covers.' },
   { id: 'pressure-cover', num: 9, moment: 'out', title: 'Pressure, cover, balance', position: 'Centre-back or wide midfielder', skills: ['press'], blurb: 'Who presses, who covers, and when to call a back five.' },
   { id: 'close-down', num: 10, moment: 'out', title: 'Closing down their wide midfielder', position: 'Wide midfielder or wide centre-back', skills: ['press'], blurb: 'Show him outside and delay until cover arrives.' },

@@ -51,7 +51,8 @@ A turn-based decision game: learn a skill in a drill, then use it in a match sit
 - **Swap:** before a move, call a swap and your partner fills the spot you leave while the two players marking you hesitate. Calls and swaps are marked too, and right calls raise the Voice rating on the player card.
 - When a mark is 6 or less, the **coach's view** freezes the moment of the decision: blue is what you did, green the best spot or pass, gold a better idea. "Show me" opens it for any decision.
 - Three difficulties, all open from the start: **Easy** (they are a step slower, mark looser and you get 2 extra passes), **Medium** (a proper match press) and **Hard** (quicker, tighter marking, 1 pass fewer). Stars are kept for each one, and a win offers the next level up.
-- Stars and XP feed the player card, levels and three badges (Through the press, Perfect plan, Pressure proof for wins on Hard); a win on Medium or Hard earns bonus XP. Stats appear in Trophies. Scenarios can be browsed by moment of the game or by skill, each skill linked to its drill. The other eleven scenarios show as coming soon.
+- **Scenario 7, Press their goal kick** (out of possession), the mirror of scenario 1: they build up in your shape and your team presses. As each of their passes travels, you choose your run (**Press him**, **Block a pass** or **Mark my man**) and tell your partner (**I'll press, you cover** or **You press, I'll cover**). Win the ball (a tackle on a player with his back to you, an interception, or two of you crowding him with no safe pass out) or force a long kick before they play through your midfield or keep the ball. Their passing gets sharper with the level: on Hard they are quick, careful and spot a trap.
+- Stars and XP feed the player card, levels and three badges (Through the press, Perfect plan, Pressure proof for wins on Hard); a win on Medium or Hard earns bonus XP. Stats appear in Trophies. Scenarios can be browsed by moment of the game or by skill, each skill linked to its drill. The other ten scenarios show as coming soon.
 
 ## Code
 
@@ -76,4 +77,6 @@ Plain JavaScript modules, no build step.
 | `app/js/tactics/scenarios.js` | Footy Tactics scenarios and skills |
 | `app/js/tactics/pitch.js` | The top-down pitch |
 | `app/js/tactics/screens.js` | Footy Tactics menu, game, summary and replay |
+| `app/js/tactics/press.js` | Footy Tactics pressing rules: their build-up, your team's press, judging your runs |
+| `app/js/tactics/press-screen.js` | The pressing game screen, summary and replay |
 | `icons/` | Home-screen icons |

@@ -11,11 +11,11 @@ import { speak, stopSpeaking } from '../media.js';
 import { view, esc, confetti, icons } from '../ui.js';
 
 const SPEED_UP = 0.9;
-const GRADE_CLASS = { best: 'best', good: 'good', safe: 'safe', ok: 'safe', poor: 'risky', risky: 'risky', lost: 'lost' };
-const COL = { blue: '#7CC4FF', green: '#4ADE80', gold: '#F5B700', red: '#FF8A8A' };
+export const GRADE_CLASS = { best: 'best', good: 'good', safe: 'safe', ok: 'safe', poor: 'risky', risky: 'risky', lost: 'lost' };
+export const COL = { blue: '#7CC4FF', green: '#4ADE80', gold: '#F5B700', red: '#FF8A8A' };
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function markBadge(e, cls = '') {
+export function markBadge(e, cls = '') {
   if (typeof e.mark !== 'number') return `<span class="ft-grade ${GRADE_CLASS[e.grade]}">${E.GRADE_LABELS[e.grade]}</span>`;
   return `<span class="ft-mark ${GRADE_CLASS[e.grade]} ${cls}" aria-label="${e.mark} out of 10">${e.mark}</span>`;
 }
@@ -27,7 +27,7 @@ function kindText(e) {
 }
 const eyeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12 C5 6 19 6 22 12 C19 18 5 18 2 12 Z"/><circle cx="12" cy="12" r="3"/></svg>';
 
-function starRow(n, big = false) {
+export function starRow(n, big = false) {
   return `<span class="ft-stars${big ? ' big' : ''}" aria-label="${n} of 3 stars">${[0, 1, 2].map((i) => icons.star.replace('<svg ', `<svg class="${i < n ? 'on' : ''}" `)).join('')}</span>`;
 }
 
@@ -37,7 +37,7 @@ function levelStars(t, id) {
   return `<div class="ft-lvrow">${E.DIFFICULTY_ORDER.map((d) => `<span class="ft-lvstars"><span>${E.DIFFICULTY[d].label}</span>${starRow(lv[d] || 0)}</span>`).join('')}</div>`;
 }
 
-function awayColorFor(home) {
+export function awayColorFor(home) {
   const n = parseInt(home.slice(1), 16);
   const r = (n >> 16) & 255; const g = (n >> 8) & 255; const b = n & 255;
   if (r > 150 && g < 90 && b < 90) return '#111827';
