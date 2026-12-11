@@ -131,6 +131,7 @@ export function renderTrophies() {
       <div class="spread"><span>Rounds played</span><b>${t.rounds}</b></div>
       <div class="spread"><span>Through the press</span><b>${t.wins}</b></div>
       <div class="spread"><span>3-star rounds</span><b>${t.threeStars || 0}</b></div>
+      <div class="spread"><span>Won on Hard</span><b>${t.hardWins || 0}</b></div>
       ${t.receptions ? `<div class="spread"><span>Looked before receiving</span><b>${Math.round((100 * t.looked) / t.receptions)}%</b></div>` : ''}
       <a class="btn block" href="#/tactics">Play Footy Tactics</a></div>`;
     })()}

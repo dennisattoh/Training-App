@@ -331,6 +331,17 @@ textarea { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12
 .ft-player.pick .ft-ring { stroke: #F5B700; stroke-width: 0.45; animation: ft-pulse 1s ease-in-out infinite; }
 .ft-player.dim { opacity: 0.45; }
 @keyframes ft-pulse { 50% { stroke-opacity: 0.25; } }
+/* Footy Tactics difficulty: the picker before kick-off and the stars for each level */
+.ft-level { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ft-level button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 58px; padding: 8px 4px; border-radius: 14px; border: 2px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
+.ft-level button.on { border-color: var(--green); background: var(--green-tint); box-shadow: inset 0 0 0 1px var(--green); }
+.ft-level .ft-stars svg { width: 15px; height: 15px; }
+.ft-level-note { font-size: 14.5px; line-height: 1.35; }
+.ft-lvrow { display: grid; grid-template-columns: repeat(3, max-content); gap: 4px 18px; }
+.ft-lvstars { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; font-size: 13.5px; font-weight: 700; color: var(--muted); }
+.ft-lvstars .ft-stars svg { width: 16px; height: 16px; }
+.ft-link { border: none; background: none; padding: 0 2px; font: inherit; font-weight: 800; color: var(--green-dark); text-decoration: underline; cursor: pointer; min-height: 32px; }
+.ft-stepup { border: 2px solid var(--orange); background: var(--orange-tint); }
 @media (prefers-reduced-motion: reduce) { .ft-player.pick .ft-ring { animation: none; } }
 @media (max-width: 520px) {
   .ft-top { gap: 8px; padding: 6px 10px; }
@@ -339,6 +350,8 @@ textarea { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12
   .ft-toggle { font-size: 13px; padding: 0 10px; min-height: 36px; }
   .ft-panel { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); gap: 8px; }
   .ft-prompt { font-size: 15px; }
+  .ft-level button { min-height: 50px; font-size: 15px; padding: 6px 4px; }
+  .ft-level-note { font-size: 13.5px; }
   .ft-coach { font-size: 14px; padding: 8px 10px; }
   .ft-grade { font-size: 14px; }
   .ft-actions .btn { min-height: 44px; font-size: 15px; padding: 6px 10px; }

@@ -29,7 +29,8 @@ function defaultProgress() {
   };
 }
 function defaultTactics() {
-  return { rounds: 0, wins: 0, best: {}, looked: 0, receptions: 0, threeStars: 0 };
+  // best: top stars per scenario at any difficulty; levels: top stars per scenario at each difficulty.
+  return { rounds: 0, wins: 0, best: {}, levels: {}, hardWins: 0, looked: 0, receptions: 0, threeStars: 0 };
 }
 
 export async function loadState() {
@@ -252,7 +253,23 @@ export const allSessions = () => getAll('sessions');
 // ---------- Footy Tactics ----------
 export function tacticsProgress() {
   if (!state.progress.tactics) state.progress.tactics = defaultTactics();
-  return Object.assign(state.progress.tactics, Object.assign(defaultTactics(), state.progress.tactics));
+  const t = Object.assign(state.progress.tactics, Object.assign(defaultTactics(), state.progress.tactics));
+  // Rounds played before Easy, Medium and Hard came in were all at Medium.
+  Object.keys(t.best).forEach((id) => { if (!t.levels[id]) t.levels[id] = { medium: t.best[id] }; });
+  return t;
+}
+
+// The difficulty to start a scenario at: the last one picked, or Medium for a scenario
+// already played before the levels came in, or Easy.
+export function tacticsDifficulty(id) {
+  const picked = state.settings.tacticsDifficulty && state.settings.tacticsDifficulty[id];
+  if (picked) return picked;
+  const lv = tacticsProgress().levels[id];
+  return lv && lv.medium ? 'medium' : 'easy';
+}
+export async function setTacticsDifficulty(id, difficulty) {
+  state.settings.tacticsDifficulty = Object.assign({}, state.settings.tacticsDifficulty, { [id]: difficulty });
+  await saveSettings();
 }
 
 export async function sha256(text) {

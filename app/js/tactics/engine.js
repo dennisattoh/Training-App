@@ -20,6 +20,19 @@ const TOUCH = 0.6; // time for the first touch: turning or shielding
 const BLIND = (110 * Math.PI) / 180;
 const FRONT = (100 * Math.PI) / 180;
 const MID = { x: PITCH.L / 2, y: PITCH.W / 2 };
+
+// Difficulty: how quick and tight their press is, and how many passes you get.
+//   defender  their running speed (m/s)      react  their reaction time (s)
+//   tight     added to each marker's distance from his man (m): bigger is looser
+//   gap       how close the presser gets to the ball (m)
+//   passes, turns  added to the scenario's limits
+export const DIFFICULTY = {
+  easy: { id: 'easy', label: 'Easy', blurb: 'They are a step slower and give you more room, and you get 2 extra passes.', defender: 4.5, react: 0.42, tight: 0.9, gap: 2.5, passes: 2, turns: 3 },
+  medium: { id: 'medium', label: 'Medium', blurb: 'A proper match press, like a good team plays.', defender: 5.2, react: 0.25, tight: 0, gap: 1.6, passes: 0, turns: 0 },
+  hard: { id: 'hard', label: 'Hard', blurb: 'They are quicker and mark tighter, and you get 1 pass fewer.', defender: 5.3, react: 0.24, tight: -0.3, gap: 1.5, passes: -1, turns: -1 },
+};
+export const DIFFICULTY_ORDER = ['easy', 'medium', 'hard'];
+const lv = (r) => DIFFICULTY[r.difficulty] || DIFFICULTY.medium;
 const GOAL_AWAY = { x: PITCH.L, y: PITCH.W / 2 };
 
 // ---------- small geometry helpers ----------
@@ -84,7 +97,8 @@ function homeNumbers(scenario, myNumber) {
   return nums;
 }
 
-export function createRound(scenario, { myNumber } = {}) {
+export function createRound(scenario, { myNumber, difficulty = 'medium' } = {}) {
+  const d = DIFFICULTY[difficulty] || DIFFICULTY.medium;
   const players = {};
   const nums = homeNumbers(scenario, myNumber);
   scenario.players.forEach((p) => {
@@ -95,7 +109,8 @@ export function createRound(scenario, { myNumber } = {}) {
   });
   const first = scenario.leadIn.find((s) => s.type === 'pass');
   const r = {
-    scenarioId: scenario.id, me: scenario.me, passLimit: scenario.passLimit, turnLimit: scenario.turnLimit,
+    scenarioId: scenario.id, me: scenario.me, difficulty: d.id,
+    passLimit: scenario.passLimit + d.passes, turnLimit: scenario.turnLimit + d.turns,
     players, carrier: first ? first.from : scenario.me, ball: null,
     passes: 0, turns: 0, status: 'playing', outcome: null,
     facing: 0, closed: false, looks: 0, pending: null, firstLine: false,
@@ -167,6 +182,7 @@ export function resolvePass(r, start, toId, lofted) {
   }
   if (lofted) sRec = Math.max(sRec, D - 2.5);
   const defenders = awayList(r);
+  const { defender: vD, react: rD } = lv(r);
   if (lofted) {
     const land = at(sRec);
     const duel = defenders.filter((a) => dist(a, land) < AIR).sort((a, b) => dist(a, land) - dist(b, land))[0];
@@ -180,7 +196,7 @@ export function resolvePass(r, start, toId, lofted) {
     const tb = tBall(s);
     for (const a of defenders) {
       const dd = dist(a, p);
-      const td = dd <= REACH ? 0 : REACT + (dd - REACH) / SPEED.defender;
+      const td = dd <= REACH ? 0 : rD + (dd - REACH) / vD;
       const m = td - tb;
       if (m < 0) {
         return { ok: false, margin: m, by: a.id, at: p, tAt: tb, rec: at(sRec), travel: tBall(sRec), D, lofted };
@@ -198,21 +214,22 @@ function awayTarget(r, p, ctx) {
   const carrier = ctx.carrierId ? P[ctx.carrierId] : null;
   const homeHasIt = carrier && carrier.team === 'home';
   const b = p.behave;
+  const { gap, tight } = lv(r);
   let t;
   if (b.type === 'keeper') {
     t = { x: PITCH.L - 3, y: MID.y + (ball.y - MID.y) * 0.25 };
   } else if (b.type === 'lead') {
     const piv = nearestOf(r, b.shadow, ball);
     const backLine = homeHasIt && ['gk', 'cb', 'wcb'].includes(carrier.role);
-    if (backLine && dist(p, ball) < 22) t = along(ball, unit(ball, piv), 1.6);
+    if (backLine && dist(p, ball) < 22) t = along(ball, unit(ball, piv), gap);
     else t = lerp(ball, piv, 0.6);
   } else if (b.type === 'jump') {
     const watch = P[b.watch]; const wide = P[b.wide];
     if (homeHasIt && carrier.id === b.watch) {
       const piv = nearestOf(r, ['h-lcm', 'h-rcm'].filter((id) => P[id]), watch) || { x: watch.x + 5, y: MID.y };
-      t = along(ball, unit(ball, piv), 1.6);
+      t = along(ball, unit(ball, piv), gap);
     } else if (homeHasIt && carrier.id === b.wide) {
-      t = along(ball, unit(ball, { x: ball.x + 4, y: MID.y }), 1.4);
+      t = along(ball, unit(ball, { x: ball.x + 4, y: MID.y }), gap - 0.2);
     } else {
       const m = lerp(watch, wide, b.hold);
       t = { x: m.x + 2.5, y: m.y };
@@ -224,7 +241,7 @@ function awayTarget(r, p, ctx) {
     } else {
       const g = unit(m, GOAL_AWAY); const bl = unit(m, ball);
       const dir = unit({ x: 0, y: 0 }, { x: 0.75 * g.x + 0.25 * bl.x, y: 0.75 * g.y + 0.25 * bl.y });
-      t = along(m, dir, b.tight);
+      t = along(m, dir, Math.max(1, b.tight + tight));
       if (t.x < b.minX) t = { x: b.minX, y: t.y };
     }
   } else {
@@ -276,9 +293,11 @@ function homeTarget(r, p, ctx) {
   return getOpen(r, p, t, ball);
 }
 
-// Moves everyone (except Antonio and the ball carrier) towards where they want to be, for T seconds.
-function react(r, ctx, T, delay = REACT) {
+// Moves everyone (except you and the ball carrier) towards where they want to be, for T seconds.
+// delay overrides the time before they set off (0 once the ball is already on its way).
+function react(r, ctx, T, delay = null) {
   const P = r.players;
+  const L = lv(r);
   const targets = {};
   Object.values(P).forEach((p) => {
     if (p.team === 'away') targets[p.id] = awayTarget(r, p, ctx);
@@ -290,13 +309,15 @@ function react(r, ctx, T, delay = REACT) {
     const pressing = awayList(r).some((a) => dist(targets[a.id], ctx.ball) < 2.2);
     if (!pressing) {
       const near = nearestAway(r, ctx.ball, { field: true });
-      if (near.p && near.d < 9) targets[near.p.id] = along(ctx.ball, unit(ctx.ball, near.p), 1.3);
+      if (near.p && near.d < 9) targets[near.p.id] = along(ctx.ball, unit(ctx.ball, near.p), L.gap - 0.3);
     }
   }
   Object.entries(targets).forEach(([id, t]) => {
     const p = P[id];
-    const speed = p.team === 'away' ? SPEED.defender : SPEED.mate;
-    const go = Math.max(0, T - delay) * speed;
+    const away = p.team === 'away';
+    const speed = away ? L.defender : SPEED.mate;
+    const wait = delay != null ? delay : (away ? L.react : REACT);
+    const go = Math.max(0, T - wait) * speed;
     const n = moveToward(p, clampPitch(t), go);
     p.x = n.x; p.y = n.y;
   });
@@ -426,7 +447,7 @@ function doPass(r, toId, lofted, opts = {}) {
   r.arrival = nearestAway(r, recv).d;
   r.facingForward = res.rec.x - start.x <= 3;
   if (toId === r.me && !opts.leadIn) {
-    // The ball is on its way to Antonio: halfway, he can look, then chooses his first touch.
+    // The ball is on its way to you: halfway, you can look, then choose your first touch.
     r.pending = { from: fromId, passer: start };
     r.looks = 0;
     r.facing = angleOf(r.players[r.me], start);
@@ -522,7 +543,7 @@ export function carry(r, target) {
     const p = along(from, u, s);
     const tc = s / SPEED.dribble;
     const a = nearestAway(r, p);
-    const td = a.d <= REACH ? 0 : REACT + (a.d - REACH) / SPEED.defender;
+    const td = a.d <= REACH ? 0 : lv(r).react + (a.d - REACH) / lv(r).defender;
     if (td < tc - 0.05) {
       react(r, { ball: p, carrierId: null, backward: false }, tc);
       c.x = p.x; c.y = p.y;
@@ -621,7 +642,7 @@ export function passOptions(r, { deep = true } = {}) {
   return out;
 }
 
-// The first-touch choices while the ball is on its way to Antonio.
+// The first-touch choices while the ball is on its way to you.
 export function touchOptions(r) {
   const out = [];
   ['open', 'protect'].forEach((choice) => {
@@ -795,8 +816,8 @@ export function decideHold(r) {
   return Object.assign({ entry: record(r, { kind: 'hold', before: snapshot(before), chosen, best, grade, tip }) }, out);
 }
 
-// Where should Antonio stand? Each spot he could run to is tried out: after the move, how good
-// is the best pass his team can play (to him or anyone else his run frees up)?
+// Where should you stand? Each spot you could run to is tried out: after the move, how good
+// is the best pass his team can play (to him or anyone else your run frees up)?
 export function spotValue(r, spot) {
   const sim = cloneRound(r);
   moveMe(sim, spot);

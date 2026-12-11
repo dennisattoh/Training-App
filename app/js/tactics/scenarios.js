@@ -1,5 +1,5 @@
 // Footy Tactics scenarios and skills. Positions are in metres on a 9v9 pitch, 73 m long
-// and 46 m wide. x runs from Antonio's team's goal (0) to the other goal (73);
+// and 46 m wide. x runs from your team's goal (0) to the other goal (73);
 // y runs across the pitch, 0 being his team's left touchline.
 
 // Moments of the game, in the order coaches use.
@@ -37,7 +37,7 @@ const goalKickMirror = {
   position: 'Pivot',
   skills: ['free', 'scan', 'bounce', 'across', 'rotate'],
   blurb: 'They play your shape and press straight away: their striker on your centre-backs, their wide midfielders jumping, their pivot pair marking yours.',
-  goal: 'Get the ball to a teammate past their midfield line, facing forward, in 8 passes or fewer.',
+  goal: 'Get the ball to a teammate past their midfield line, facing forward, in {passes} passes or fewer.',
   passLimit: 8,
   turnLimit: 12,
   me: 'h-rcm',
