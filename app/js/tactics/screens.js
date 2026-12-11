@@ -138,7 +138,7 @@ export function startTactics(id, { onExit }) {
 
   // ---------- drawing ----------
   function fogOn() {
-    return r.status === 'playing' && E.fogActive(r) && ['incoming', 'bounce', 'play', 'carry'].includes(phase);
+    return r.status === 'playing' && E.fogActive(r) && ['move', 'incoming', 'bounce', 'play', 'carry'].includes(phase);
   }
   function hiddenSet() {
     const set = new Set();
@@ -187,6 +187,8 @@ export function startTactics(id, { onExit }) {
   }
   function laneColorTo(spot) {
     const sim = E.cloneRound(r);
+    // Players you can't see are judged from where you last saw them.
+    hiddenSet().forEach((pid) => { if (r.lastSeen[pid]) Object.assign(sim.players[pid], r.lastSeen[pid]); });
     Object.assign(sim.players[sim.me], E.clampRun(r, spot));
     const res = E.resolvePass(sim, sim.ball, sim.me, false);
     return !res.ok ? '#E5484D' : res.margin < 0.2 ? '#F5B700' : '#4ADE80';
@@ -224,6 +226,11 @@ export function startTactics(id, { onExit }) {
         o.arrows.push({ from: b.ball, to: b.positions[info.via], color: c, dashed: true });
         o.arrows.push({ from: b.positions[info.via], to: e.chosen.p, color: c, dashed: true });
       }
+      (e.unseen || []).forEach((u) => {
+        if (!u.seen) return;
+        o.ghosts = (o.ghosts || []).concat([{ at: u.seen, color: '#FFFFFF' }]);
+        if (dist(u.seen, u.at) > 1.5) o.arrows.push({ from: u.seen, to: u.at, color: COL.gold, dashed: true, short: 1.2, width: 0.28 });
+      });
       if (e.bestIdea) o.spots.push({ at: e.bestIdea.p, color: COL.gold, r: 1.8, dashed: true, label: `Better: ${E.INTENTS[e.bestIdea.intent].label.toLowerCase()}` });
       else if (e.bestIntent && e.mark < 9 && dist(e.bestIntent.p, e.chosen.p) > 1.5) {
         o.spots.push({ at: e.bestIntent.p, color: COL.green, r: 1.8, dashed: true, label: 'Best spot' });
@@ -247,7 +254,7 @@ export function startTactics(id, { onExit }) {
     }
     return o;
   }
-  const legend = (e) => `<span class="ft-legend"><i style="background:${COL.blue}"></i>you <i style="background:${COL.green}"></i>best${e.bestIdea ? ` <i style="background:${COL.gold}"></i>better idea` : ''}</span>`;
+  const legend = (e) => `<span class="ft-legend"><i style="background:${COL.blue}"></i>you <i style="background:${COL.green}"></i>best${e.bestIdea ? ` <i style="background:${COL.gold}"></i>better idea` : ''}${(e.unseen || []).some((u) => u.seen) ? ' <b class="ft-q">?</b>where you last saw them' : ''}</span>`;
 
   function openCoach(entry, resume) {
     coachEntry = entry; coachResume = resume;
@@ -275,6 +282,7 @@ export function startTactics(id, { onExit }) {
   }
   function lookBtn() {
     if (!fogOn()) return '';
+    if (phase === 'move') return `<button class="btn ft-look" id="look" ${r.looks ? 'disabled' : ''}>${eyeIcon}${r.looks ? 'Looked' : 'Look'}</button>`;
     const left = 2 - r.looks;
     return `<button class="btn ft-look" id="look" ${left <= 0 ? 'disabled' : ''}>${eyeIcon}Look${left > 0 ? ` (${left})` : 'ed'}</button>`;
   }
@@ -292,7 +300,9 @@ export function startTactics(id, { onExit }) {
     }
     if (phase === 'anim') return `${coachHtml()}<p class="ft-prompt muted">${esc(caption || '')}</p>`;
     if (phase === 'move') {
-      return `${coachHtml()}<p class="ft-prompt"><b>Your move.</b> ${esc(label(r.carrier))} has the ball. Drag yourself to a spot in the circle, or stay put. Then tap <b>why</b>:</p>
+      const mustLook = fogOn() && r.looks === 0;
+      return `${coachHtml()}<p class="ft-prompt"><b>Your move.</b> ${esc(label(r.carrier))} has the ball. ${mustLook ? '<b>Look over your shoulder first:</b> players behind you are hidden. Then drag' : 'Drag'} yourself to a spot in the circle, or stay put, and tap <b>why</b>:</p>
+        ${fogOn() ? `<div class="ft-actions">${lookBtn()}</div>` : ''}
         <div class="ft-intents">${E.INTENT_ORDER.map((k) => `<button data-intent="${k}"><b>${esc(E.INTENTS[k].label)}</b><small>${esc(E.INTENTS[k].sub)}</small></button>`).join('')}</div>
         <p class="muted ft-movenote">${moveTarget ? 'Moving to the white circle.' : 'Staying where you are.'}</p>`;
     }
@@ -575,7 +585,7 @@ export function startTactics(id, { onExit }) {
     phase = 'done';
     const won = r.status === 'won';
     const stars = E.starsFor(r);
-    result = await completeTacticsRound({ scenarioId: sc.id, difficulty, stars, won, looked: r.stats.looked, receptions: r.stats.receptions, rating: E.matchRating(r) });
+    result = await completeTacticsRound({ scenarioId: sc.id, difficulty, stars, won, looked: r.stats.looked + r.stats.moveScans, receptions: r.stats.receptions + r.stats.moveChances, rating: E.matchRating(r) });
     banner = `<div class="ft-banner ${won ? 'won' : 'lost'}">
       <div class="eyebrow">${won ? 'Through!' : 'Turned over'}</div>
       <h2>${esc(E.outcomeText(r))}</h2>
@@ -590,7 +600,7 @@ export function startTactics(id, { onExit }) {
   function practiceTips() {
     const out = [];
     const h = r.history;
-    if (r.stats.receptions > r.stats.looked) out.push('scan-wall-fingers');
+    if (r.stats.receptions > r.stats.looked || r.stats.moveChances > r.stats.moveScans) out.push('scan-wall-fingers');
     if (h.some((x) => x.kind === 'touch' && x.chosen.choice === 'open' && x.grade === 'lost')) out.push('left-wall');
     if (h.some((x) => x.kind === 'touch' && x.best && x.best.choice === 'open' && x.chosen.choice !== 'open')) out.push('left-across');
     return [...new Set(out)].slice(0, 2).map(drillById).filter(Boolean);
@@ -602,9 +612,10 @@ export function startTactics(id, { onExit }) {
     const stars = E.starsFor(r);
     const h = r.history;
     const tips = practiceTips();
-    const habit = r.stats.receptions
+    const habit = (r.stats.receptions
       ? `You looked over your shoulder before <b>${r.stats.looked} of ${r.stats.receptions}</b> passes to you.`
-      : 'The ball never came to you. Get into a spot where your team can find you.';
+      : 'The ball never came to you. Get into a spot where your team can find you.')
+      + (r.stats.moveChances ? ` And before <b>${r.stats.moveScans} of ${r.stats.moveChances}</b> moves.` : '');
     const won = r.status === 'won';
     const rating = E.matchRating(r);
     const moves = h.filter((e) => e.kind === 'move' && e.intent);

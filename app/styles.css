@@ -351,6 +351,7 @@ textarea { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12
 .ft-movenote { font-size: 13.5px; margin-top: -2px; }
 .ft-coachhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .ft-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.ft-legend .ft-q { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; border: 1.5px dashed var(--muted); font-size: 11px; margin-left: 6px; }
 .ft-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-left: 4px; }
 .ft-rating { display: inline-flex; align-items: center; gap: 10px; margin: 2px auto 4px; padding: 6px 14px 6px 6px; border-radius: 999px; background: #fff; border: 2px solid var(--line); }
 .ft-rating b { width: 54px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--display); font-size: 26px; color: #fff; background: var(--green); }
