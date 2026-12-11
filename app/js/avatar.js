@@ -14,6 +14,9 @@ export const BOOTS = [
   { id: 'black', label: 'Black', body: '#1F2328', accent: '#F4F4F2' },
   { id: 'white', label: 'White and blue', body: '#F4F4F2', accent: '#2563EB' },
   { id: 'orange', label: 'Orange', body: '#F97316', accent: '#111827' },
+  { id: 'lime', label: 'Electric lime', body: '#A3E635', accent: '#111827', reward: true },
+  { id: 'platinum', label: 'Platinum', body: '#D9DEE3', accent: '#7C3AED', reward: true },
+  { id: 'rainbow', label: 'Rainbow', body: '#F472B6', accent: '#22D3EE', reward: true },
 ];
 
 let uid = 0;
@@ -92,6 +95,7 @@ export function avatarSvg(look = {}, opts = {}) {
   <path d="M144 250 Q200 236 256 250 L268 300 L262 388 L138 388 L132 300 Z" fill="url(#${id}-shirt)"/>
   <path d="M104 296 L126 320 M296 296 L274 320" stroke="${shirtDark}" stroke-width="6" stroke-linecap="round"/>
   <path d="M176 246 Q200 268 224 246" fill="none" stroke="${shirtDark}" stroke-width="8" stroke-linecap="round"/>
+  ${a.armband ? '<g transform="rotate(10 294 330)"><rect x="281" y="322" width="27" height="15" rx="4" fill="#F5B700" stroke="#B45309" stroke-width="1.5"/><text x="294.5" y="334" font-size="11" font-weight="800" text-anchor="middle" fill="#7C2D12" font-family="system-ui, sans-serif">C</text></g>' : ''}
   <circle cx="234" cy="282" r="10" fill="${numberColor}" opacity="0.9"/>
   ${number ? `<text x="200" y="352" text-anchor="middle" font-family="'Avenir Next Condensed','Roboto Condensed','Arial Narrow',sans-serif" font-weight="800" font-size="46" fill="${numberColor}">${number}</text>` : ''}
   <circle cx="124" cy="160" r="15" fill="${skinDark}"/><circle cx="276" cy="160" r="15" fill="${skinDark}"/>

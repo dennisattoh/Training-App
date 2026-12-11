@@ -1,10 +1,13 @@
 // Screens and navigation: first-run setup, home and player card, drills, progress and the grown-ups area.
 import {
-  state, loadState, saveProfile, saveSettings, saveProgress, playerLevel, overall, rating,
-  sessionsThisWeek, streakWeeks, todaysPlan, drillState, isUnlocked, currentStage, allSessions, sha256, DEFAULT_AVATAR,
-  tacticsProgress,
+  state, loadState, saveProfile, saveSettings, saveProgress, playerLevel,
+  sessionsThisWeek, streakWeeks, todaysPlan, drillState, isUnlocked, currentStage, allSessions, sha256, DEFAULT_AVATAR, matchToLog,
 } from './state.js';
-import { DRILLS, MISSIONS, RATINGS, drillById } from './drills.js';
+import { weeklyChallenge, nextBadgeHint, FOCUS_OPTIONS, MATCH_XP } from './rewards.js';
+import { playerCard } from './card.js';
+import { renderTrophies, medal } from './trophies.js';
+import { renderCalendar, renderMatch } from './calendar.js';
+import { DRILLS, MISSIONS, drillById } from './drills.js';
 import { avatarSvg, SKINS, HAIR_STYLES, HAIR_COLORS, SHIRTS, SHORTS, BOOTS } from './avatar.js';
 import { createDemo, renderDemoFrame, hasDemo } from './demo.js';
 import { speakSteps, stopSpeaking } from './media.js';
@@ -32,15 +35,18 @@ async function route() {
   if (!state.profile) { document.body.classList.add('in-session'); renderOnboarding(); return; }
   const parts = (location.hash || '#/home').replace(/^#\/?/, '').split('/');
   const page = parts[0] || 'home';
-  setTab(page === 'drill' ? 'drills' : page);
+  const tab = { drill: 'drills', match: 'calendar', progress: 'trophies' }[page] || page;
+  setTab(tab);
   window.scrollTo(0, 0);
   if (page === 'drills') renderDrills();
   else if (page === 'drill') renderDrill(parts[1]);
-  else if (page === 'progress') await renderProgress();
+  else if (page === 'trophies' || page === 'progress') renderTrophies();
+  else if (page === 'calendar') await renderCalendar();
+  else if (page === 'match') renderMatch(parts[1]);
   else if (page === 'tactics' && parts[1] === 'play') runTactics(parts[2]);
   else if (page === 'tactics') renderTacticsMenu(parts[1] === 'skills' ? 'skill' : 'moment');
   else if (page === 'parent') await renderParent();
-  else renderHome();
+  else await renderHome();
 }
 
 function runTactics(id) {
@@ -61,25 +67,23 @@ function runSession(plan) {
 }
 
 // ---------- home ----------
-function playerCard() {
-  const p = state.profile;
-  return `<div class="player-card" aria-label="Player card">
-    <div class="pc-left"><div class="pc-rating">${overall()}</div><div class="pc-pos">CM</div>${p.number ? `<div class="pc-number">#${esc(p.number)}</div>` : ''}</div>
-    <div class="pc-avatar">${avatarSvg(p.avatar, { number: p.number, ball: false, viewBox: '70 40 260 430', label: `${esc(p.name)}'s cartoon player` })}</div>
-    <div class="pc-name">${esc(p.name)}</div>
-    <div class="pc-stats">${RATINGS.map((r) => `<div class="pc-stat"><b>${rating(r.id)}</b><span>${r.short}</span></div>`).join('')}</div>
-  </div>`;
-}
-
-function renderHome() {
+async function renderHome() {
   const p = state.profile;
   const lvl = playerLevel();
   const plan = todaysPlan();
   const week = sessionsThisWeek();
   const streak = streakWeeks();
+  const ch = weeklyChallenge();
+  await saveProgress();
+  const hint = nextBadgeHint();
+  const toLog = matchToLog();
   const dots = [0, 1, 2].map((i) => `<i class="${i < week ? 'on' : ''}"></i>`).join('');
+  const focus = plan.match && plan.match.focus ? FOCUS_OPTIONS.find((f) => f.id === plan.match.focus) : null;
   view.innerHTML = `<div class="stack">
-    <div><div class="eyebrow">Hi ${esc(p.name)}</div><h1>Ready to train?</h1></div>
+    <div><div class="eyebrow">Hi ${esc(p.name)}</div><h1>${plan.type === 'M' ? 'Match day!' : 'Ready to train?'}</h1></div>
+    ${plan.type === 'M' ? `<a class="focus-hero" href="#/match/${plan.match.id}" style="text-decoration:none"><div class="eyebrow" style="color:#D3EEDD">Today${plan.match.opponent ? ` vs ${esc(plan.match.opponent)}` : ''}</div>
+      <div class="focus-cue">${focus ? esc(focus.cue) : 'PICK YOUR FOCUS'}</div><p>${focus ? esc(focus.text) : 'Choose one thing to work on in the match.'}</p></a>` : ''}
+    ${toLog && toLog.id !== (plan.match || {}).id ? `<a class="plan-card" href="#/match/${toLog.id}" style="text-decoration:none;color:inherit"><div class="eyebrow">Your last match</div><h2>How did it go?</h2><span class="btn orange block">Log the match (+${MATCH_XP} XP)</span></a>` : ''}
     ${playerCard()}
     <div class="card stack" style="gap:10px">
       <div class="spread"><b class="display" style="font-size:24px">Level ${lvl.level}</b><span class="muted">${lvl.into} / ${lvl.need} XP</span></div>
@@ -89,21 +93,29 @@ function renderHome() {
         <div style="text-align:right"><div class="eyebrow">Streak</div><b class="display" style="font-size:28px">${streak} ${streak === 1 ? 'week' : 'weeks'}</b></div>
       </div>
     </div>
-    ${week >= 3 ? '<div class="card"><b>3 sessions done this week. Brilliant!</b><p class="muted">Rest helps your body get stronger. Free play is always fine.</p></div>' : ''}
-    <div class="plan-card">
-      <div class="eyebrow">Today</div>
-      <h2>${plan.label}: ${plan.subtitle}</h2>
-      <div class="row">${plan.drills.map((id) => `<span class="chip">${esc(drillById(id).title)}</span>`).join('')}</div>
-      <button class="btn orange big block" id="go-session">Start ${plan.label}</button>
-      <p class="muted" style="font-size:14px">About 20 to 25 minutes. Not on a club training day or the day before a match.</p>
+    <div class="card stack challenge" style="gap:8px">
+      <div class="spread"><div class="eyebrow">Weekly challenge · +100 XP</div>${ch.done ? '<span class="chip orange">Done!</span>' : ''}</div>
+      <b class="display" style="font-size:22px">${esc(ch.text)}</b>
+      <div class="xpbar"><div style="width:${Math.round((ch.value / ch.target) * 100)}%"></div></div>
+      <span class="muted">${ch.value} of ${ch.target} · a new challenge every Monday</span>
     </div>
+    ${week >= 3 && plan.type !== 'M' ? '<div class="card"><b>3 sessions done this week. Brilliant!</b><p class="muted">Rest helps your body get stronger. Free play is always fine.</p></div>' : ''}
+    ${plan.type === 'M' ? '' : `<div class="plan-card">
+      <div class="eyebrow">Today</div>
+      <h2>${esc(plan.label)}: ${esc(plan.subtitle)}</h2>
+      <div class="row">${plan.drills.map((id) => `<span class="chip">${esc(drillById(id).title)}</span>`).join('')}</div>
+      <button class="btn orange big block" id="go-session">Start ${esc(plan.label)}</button>
+      <p class="muted" style="font-size:14px">About 20 to 25 minutes. Not on a club training day.</p>
+    </div>`}
+    ${hint ? `<a class="card hint" href="#/trophies"><div class="hint-medal">${medal(hint.badge, hint.tier - 1, 54)}</div><div><div class="eyebrow">Next badge</div><b>${esc(hint.badge.name)}</b><p class="muted">${hint.left} more to go · ${esc(hint.badge.desc.toLowerCase())}</p></div></a>` : ''}
     <a class="btn block" href="#/drills">Pick any drill</a>
     <a class="ft-home" href="#/tactics">
       <div class="stack" style="gap:4px"><div class="eyebrow">New · Footy Tactics</div><h2>Can you play through their press?</h2><p>Match moments, one decision at a time. Look, move, pass.</p></div>
       <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="7" width="42" height="34" rx="4"/><path d="M24 7 V41"/><circle cx="24" cy="24" r="5"/><circle cx="13" cy="18" r="2.6" class="dot"/><circle cx="31" cy="30" r="2.6" class="dot"/><path d="M15 19 L29 28" class="pass"/></svg>
     </a>
   </div>`;
-  view.querySelector('#go-session').addEventListener('click', () => runSession(plan));
+  const go = view.querySelector('#go-session');
+  if (go) go.addEventListener('click', () => runSession(plan));
 }
 
 // ---------- drills ----------
@@ -162,37 +174,6 @@ function renderDrill(id) {
   view.querySelector('#do').addEventListener('click', () => runSession({ type: null, label: d.title, subtitle: '', drills: [d.id] }));
 }
 
-// ---------- progress ----------
-async function renderProgress() {
-  const lvl = playerLevel();
-  const sessions = (await allSessions()).sort((a, b) => b.at - a.at);
-  const tried = DRILLS.filter((d) => drillState(d.id).sessions > 0);
-  view.innerHTML = `<div class="stack"><h1>Progress</h1>
-    <div class="card stack" style="gap:8px">
-      <div class="spread"><b class="display" style="font-size:24px">Level ${lvl.level}</b><span class="muted">${state.progress.xp} XP in total</span></div>
-      <div class="spread"><span>Sessions: <b>${state.progress.sessionDates.length}</b></span><span>This week: <b>${sessionsThisWeek()} of 3</b></span><span>Streak: <b>${streakWeeks()}</b></span></div>
-    </div>
-    <div class="card stack" style="gap:10px"><h3>My ratings</h3>
-      ${RATINGS.map((r) => `<div class="statbar"><span>${r.label}</span><div class="bar"><div style="width:${rating(r.id)}%"></div></div><b>${rating(r.id)}</b></div>`).join('')}
-    </div>
-    ${tacticsProgress().rounds ? `<div class="card stack" style="gap:8px"><h3>Footy Tactics</h3>
-      <div class="spread"><span>Rounds played</span><b>${tacticsProgress().rounds}</b></div>
-      <div class="spread"><span>Through the press</span><b>${tacticsProgress().wins}</b></div>
-      ${tacticsProgress().receptions ? `<div class="spread"><span>Looked before receiving</span><b>${Math.round((100 * tacticsProgress().looked) / tacticsProgress().receptions)}%</b></div>` : ''}
-    </div>` : ''}
-    <div class="card stack" style="gap:8px"><h3>My bests</h3>
-      ${tried.length ? tried.map((d) => `<div class="spread"><span>${esc(d.title)}</span><b>${drillState(d.id).best != null ? formatBest(d) : '-'}</b></div>`).join('') : '<p class="muted">Finish a session to see your bests here.</p>'}
-      ${state.progress.lofted ? `<div class="spread"><span>Target square, right foot</span><b>${state.progress.lofted.right} m</b></div><div class="spread"><span>Target square, left foot</span><b>${state.progress.lofted.left} m</b></div>` : ''}
-    </div>
-    <div class="stack" style="gap:8px"><h3>Sessions</h3>
-      <div class="history">${sessions.length ? sessions.map((s) => `<div class="card" style="padding:12px 14px">
-        <div class="spread"><b>${formatDate(s.date)}</b><span class="chip orange">+${s.xp} XP</span></div>
-        ${s.drills.map((x) => `<p class="muted" style="font-size:14.5px">${x.hit ? '✓ ' : ''}${esc((drillById(x.drillId) || {}).title || x.drillId)}: ${esc(x.headline)}</p>`).join('')}
-      </div>`).join('') : '<p class="muted">No sessions yet.</p>'}</div>
-    </div>
-  </div>`;
-}
-
 // ---------- avatar editor (setup and grown-ups area) ----------
 function avatarEditor(container, look, number, onChange) {
   const a = Object.assign({}, DEFAULT_AVATAR, look);
@@ -205,7 +186,7 @@ function avatarEditor(container, look, number, onChange) {
         <div class="stack" style="gap:8px"><b>Hair</b><div class="row">${HAIR_STYLES.map((h) => `<button class="pill ${a.hair === h.id ? 'on' : ''}" data-key="hair" data-val="${h.id}">${h.label}</button>`).join('')}</div>${swatches('hairColor', HAIR_COLORS)}</div>
         <div class="stack" style="gap:8px"><b>Shirt</b>${swatches('shirt', SHIRTS)}</div>
         <div class="stack" style="gap:8px"><b>Shorts and socks</b>${swatches('shorts', SHORTS)}</div>
-        <div class="stack" style="gap:8px"><b>Boots</b><div class="row">${BOOTS.map((b) => `<button class="pill ${a.boots === b.id ? 'on' : ''}" data-key="boots" data-val="${b.id}">${b.label}</button>`).join('')}</div></div>
+        <div class="stack" style="gap:8px"><b>Boots</b><div class="row">${BOOTS.filter((b) => !b.reward || b.id === a.boots).map((b) => `<button class="pill ${a.boots === b.id ? 'on' : ''}" data-key="boots" data-val="${b.id}">${b.label}</button>`).join('')}</div></div>
       </div>
     </div>`;
     container.querySelectorAll('[data-key]').forEach((btn) => btn.addEventListener('click', () => {

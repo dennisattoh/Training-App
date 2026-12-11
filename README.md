@@ -25,6 +25,17 @@ Cartoon-animated drills, hands-free filming, side-by-side review and a player ca
 - Drill library with stages that unlock as targets are hit.
 - Grown-ups area: voice and sound settings, recording method, storage, clips, player details, export and reset.
 
+## Phase 2: rewards, calendar and match day
+
+- **Session rating** out of 10 for every session; 8.5 or more is Player of the session.
+- **XP levels** that need a little more XP each time, unlocking rewards: card styles, a captain's armband and new boots.
+- **Card tiers** by overall rating: Bronze, Silver (65), Gold (75), Elite (85).
+- **25 badges**, most with Bronze, Silver and Gold tiers, for consistency, skills, matches, reviewing, records and Footy Tactics.
+- **Weekly challenge** every Monday, worth 100 XP.
+- **Calendar** of sessions and matches. The day before a match becomes a light session.
+- **Match day**: pick one focus before kick-off, then log the match with the car-ride questions, calls and focus scores.
+- Nothing is ever taken away: no lost streaks, XP or ratings.
+
 ## Footy Tactics (the Tactics tab in `/app/`)
 
 A turn-based decision game: learn a skill in a drill, then use it in a match situation.
@@ -34,7 +45,7 @@ A turn-based decision game: learn a skill in a drill, then use it in a match sit
 - When the ball comes to you: look over your shoulder (your blind side is hidden until you do), then choose your first touch: open up, bounce it first time, or shield it.
 - Passes are settled by who reaches the ball first, so results are predictable and the lesson is the decision.
 - Every decision is graded against the other options, with a tip; a replay shows the best option and the players who were behind you.
-- Stars and XP feed the player card. Scenarios can be browsed by moment of the game or by skill, each skill linked to its drill. The other eleven scenarios show as coming soon.
+- Stars and XP feed the player card, levels and two badges (Through the press, Perfect plan); stats appear in Trophies. Scenarios can be browsed by moment of the game or by skill, each skill linked to its drill. The other eleven scenarios show as coming soon.
 
 ## Code
 
@@ -46,6 +57,10 @@ Plain JavaScript modules, no build step.
 | `app/js/main.js` | Screens and navigation |
 | `app/js/session.js` | The training session flow |
 | `app/js/state.js` | Progress, XP, ratings, stages and streaks |
+| `app/js/rewards.js` | Badges, card tiers, level rewards, session rating, weekly challenge, match logging |
+| `app/js/trophies.js` | Trophy cabinet and medals |
+| `app/js/calendar.js` | Calendar and match-day mode |
+| `app/js/card.js` | The player card |
 | `app/js/drills.js` | The drill library |
 | `app/js/demo.js` | Cartoon drill animations |
 | `app/js/avatar.js` | The cartoon player |

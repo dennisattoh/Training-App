@@ -13,21 +13,35 @@ const DEFAULT_SETTINGS = {
   pinHash: null, recordSound: true, clipSeconds: 6, voice: true, recordMethod: 'auto', facing: 'environment',
 };
 
+export const DEFAULT_STATS = {
+  sessions: 0, drillsDone: 0, targetHits: 0, filmed: 0, reviewed: 0, points: 0,
+  records: 0, pots: 0, challenges: 0, bestStreak: 0, bestRating: 0,
+};
+
 function defaultProgress() {
   const ratings = {};
   RATINGS.forEach((r) => { ratings[r.id] = 60; });
-  return { xp: 0, ratings, drills: {}, sessionDates: [], lastSessionType: null, lofted: { right: 15, left: 15 }, records: {}, tactics: defaultTactics() };
+  return {
+    xp: 0, ratings, drills: {}, sessionDates: [], lastSessionType: null, lofted: { right: 15, left: 15 }, records: {},
+    stats: Object.assign({}, DEFAULT_STATS), badges: {}, matches: [], week: null,
+    cosmetics: { frame: 'classic', armband: false, boots: null }, rewardsSeen: 1,
+    tactics: defaultTactics(),
+  };
 }
 function defaultTactics() {
-  return { rounds: 0, wins: 0, best: {}, looked: 0, receptions: 0 };
+  return { rounds: 0, wins: 0, best: {}, looked: 0, receptions: 0, threeStars: 0 };
 }
 
 export async function loadState() {
   state.profile = (await kvGet('profile')) || null;
   state.settings = Object.assign({}, DEFAULT_SETTINGS, (await kvGet('settings')) || {});
   const saved = (await kvGet('progress')) || {};
-  state.progress = Object.assign(defaultProgress(), saved);
+  const fresh = defaultProgress();
+  state.progress = Object.assign(fresh, saved);
   state.progress.ratings = Object.assign(defaultProgress().ratings, saved.ratings || {});
+  state.progress.stats = Object.assign({}, DEFAULT_STATS, saved.stats || {});
+  state.progress.cosmetics = Object.assign({ frame: 'classic', armband: false, boots: null }, saved.cosmetics || {});
+  state.progress.stats.sessions = Math.max(state.progress.stats.sessions, state.progress.sessionDates.length);
 }
 
 export const saveProfile = () => kvSet('profile', state.profile);
@@ -46,7 +60,8 @@ function mondayOf(date) {
   return d;
 }
 function addDays(date, n) { const d = new Date(date); d.setDate(d.getDate() + n); return d; }
-function weekCounts() {
+export function weekKey(date = new Date()) { return dayKey(mondayOf(date)); }
+export function weekCounts() {
   const counts = {};
   state.progress.sessionDates.forEach((s) => {
     const k = dayKey(mondayOf(new Date(`${s}T12:00:00`)));
@@ -70,9 +85,11 @@ export function streakWeeks() {
 }
 
 // ---------- XP and ratings ----------
-export const XP_PER_LEVEL = 250;
+// Each level needs a little more XP than the last: 200, 250, 300 ...
 export function playerLevel(xp = state.progress.xp) {
-  return { level: Math.floor(xp / XP_PER_LEVEL) + 1, into: xp % XP_PER_LEVEL, need: XP_PER_LEVEL };
+  let level = 1; let into = xp; let need = 200;
+  while (into >= need) { into -= need; level += 1; need += 50; }
+  return { level, into, need };
 }
 export function rating(id) { return Math.floor(state.progress.ratings[id] || 60); }
 export function overall() {
@@ -105,7 +122,20 @@ export function currentStage(drill) {
 }
 
 // Today's session alternates A (missions 1 and 2) and B (mission 3), as in the training book.
+// ---------- matches ----------
+export const matchOn = (key) => state.progress.matches.find((m) => m.date === key);
+export const tomorrowKey = () => dayKey(addDays(new Date(), 1));
+// A match in the last week that hasn't been logged yet.
+export function matchToLog() {
+  const today = dayKey();
+  const weekAgo = dayKey(addDays(new Date(), -7));
+  return state.progress.matches.filter((m) => !m.log && m.date <= today && m.date >= weekAgo).sort((a, b) => (a.date < b.date ? 1 : -1))[0] || null;
+}
+
 export function todaysPlan() {
+  const todayMatch = matchOn(dayKey());
+  if (todayMatch) return { type: 'M', label: 'Match day', subtitle: 'Rest your legs and pick your focus', drills: [], match: todayMatch };
+  if (matchOn(tomorrowKey())) return { type: 'L', label: 'Light session', subtitle: "Easy touches before tomorrow's match", drills: ['left-juggle', 'left-wall'] };
   const type = state.progress.lastSessionType === 'A' ? 'B' : 'A';
   if (type === 'A') {
     const gate = drillById('scan-open-gate');
@@ -122,7 +152,7 @@ export const XP = { drill: 20, target: 30, filmed: 10, reviewed: 10, point: 2, s
 export function applyDrillResult(drill, result) {
   const ds = drillState(drill.id);
   const stage = currentStage(drill);
-  const out = { drillId: drill.id, title: drill.title, xp: XP.drill, hit: false, headline: '', events: [], ratings: {} };
+  const out = { drillId: drill.id, title: drill.title, xp: XP.drill, hit: false, headline: '', events: [], ratings: {}, records: 0, reviewed: false, points: 0, clipId: null, mode: stage.mode, raw: result };
   const unlockedBefore = DRILLS.filter((d) => d.unlock && isUnlocked(d)).map((d) => d.id);
   ds.sessions += 1;
 
@@ -134,18 +164,22 @@ export function applyDrillResult(drill, result) {
   } else if (stage.mode === 'inARow') {
     out.hit = result.best >= stage.target;
     out.headline = `Best: ${result.best} in a row`;
-    if (result.best > (ds.best || 0)) { ds.best = result.best; out.events.push(`New record: ${result.best} in a row`); }
+    if (result.best > (ds.best || 0)) {
+      if (ds.best) out.records += 1;
+      ds.best = result.best; out.events.push(`New record: ${result.best} in a row`);
+    }
   } else if (stage.mode === 'count') {
     const prev = ds.best;
     out.headline = `Best: ${result.best}`;
     if (prev == null || result.best > prev) {
       ds.best = result.best;
-      if (prev != null) { out.hit = true; out.events.push(`New record: ${result.best}`); } else out.events.push(`First record set: ${result.best}`);
+      if (prev != null) { out.hit = true; out.records += 1; out.events.push(`New record: ${result.best}`); } else out.events.push(`First record set: ${result.best}`);
     }
   } else if (stage.mode === 'time') {
     out.headline = `Best time: ${result.best.toFixed(1)} s`;
     if (ds.baseline == null) { ds.baseline = result.best; out.events.push(`First time set: ${result.best.toFixed(1)} s. Now beat it!`); }
     else if (result.best < ds.baseline) out.hit = true;
+    if (ds.best != null && result.best < ds.best) { out.records += 1; out.events.push(`New best time: ${result.best.toFixed(1)} s`); }
     if (ds.best == null || result.best < ds.best) ds.best = result.best;
   } else if (stage.mode === 'twoFeet') {
     const L = state.progress.lofted;
@@ -164,6 +198,7 @@ export function applyDrillResult(drill, result) {
       const key = `${drill.id}-measure`;
       const prev = state.progress.records[key];
       if (prev == null || result.measure > prev) {
+        if (prev != null) out.records += 1;
         state.progress.records[key] = result.measure;
         out.events.push(`${stage.measure.label}: ${result.measure} ${stage.measure.unit}${prev != null ? ' (new record!)' : ''}`);
       }
@@ -186,11 +221,13 @@ export function applyDrillResult(drill, result) {
 }
 
 export function applyReview(drill, ticked, out) {
+  out.reviewed = true;
+  out.points = ticked.length;
   out.xp += XP.reviewed + ticked.length * XP.point;
   ticked.forEach((i) => { const p = drill.points[i]; if (p) bump(out.ratings, p.rating, 0.25); });
 }
 
-export async function finishSession(plan, results) {
+export async function finishSession(plan, results, extra = {}) {
   const changes = {};
   bump(changes, 'focus', 0.5);
   let xp = XP.session;
@@ -201,13 +238,13 @@ export async function finishSession(plan, results) {
   const levelBefore = playerLevel().level;
   state.progress.xp += xp;
   state.progress.sessionDates.push(dayKey());
-  state.progress.lastSessionType = plan.type || state.progress.lastSessionType;
+  if (plan.type === 'A' || plan.type === 'B') state.progress.lastSessionType = plan.type;
   await saveProgress();
-  await addItem('sessions', {
-    date: dayKey(), at: Date.now(), type: plan.type || 'single', xp,
+  const sessionId = await addItem('sessions', {
+    date: dayKey(), at: Date.now(), type: plan.type || 'single', label: plan.label, xp, rating: extra.rating || null,
     drills: results.map((r) => ({ drillId: r.drillId, headline: r.headline, hit: r.hit, clipId: r.clipId || null })),
   });
-  return { xp, changes, levelUp: playerLevel().level > levelBefore ? playerLevel().level : null };
+  return { xp, changes, sessionId, levelUp: playerLevel().level > levelBefore ? playerLevel().level : null };
 }
 
 export const allSessions = () => getAll('sessions');
@@ -215,26 +252,7 @@ export const allSessions = () => getAll('sessions');
 // ---------- Footy Tactics ----------
 export function tacticsProgress() {
   if (!state.progress.tactics) state.progress.tactics = defaultTactics();
-  return state.progress.tactics;
-}
-
-// One round of Footy Tactics: XP for the stars, and Vision rises when he looks before receiving.
-export async function applyTacticsRound({ scenarioId, stars, won, looked, receptions }) {
-  const t = tacticsProgress();
-  const before = t.best[scenarioId] || 0;
-  t.rounds += 1;
-  if (won) t.wins += 1;
-  t.best[scenarioId] = Math.max(before, stars);
-  t.looked += looked;
-  t.receptions += receptions;
-  const changes = {};
-  if (receptions) bump(changes, 'vision', 0.4 * (looked / receptions));
-  if (won) bump(changes, 'focus', 0.2);
-  const xp = 10 + stars * 10 + (stars > before ? 10 : 0);
-  const levelBefore = playerLevel().level;
-  state.progress.xp += xp;
-  await saveProgress();
-  return { xp, changes, newBest: stars > before, levelUp: playerLevel().level > levelBefore ? playerLevel().level : null };
+  return Object.assign(state.progress.tactics, Object.assign(defaultTactics(), state.progress.tactics));
 }
 
 export async function sha256(text) {

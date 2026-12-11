@@ -2,7 +2,9 @@
 import * as E from './engine.js';
 import { SCENARIOS, MOMENTS, SKILLS, scenarioById } from './scenarios.js';
 import { createPitch } from './pitch.js';
-import { state, saveSettings, applyTacticsRound, tacticsProgress } from '../state.js';
+import { state, saveSettings, tacticsProgress } from '../state.js';
+import { completeTacticsRound } from '../rewards.js';
+import { badgeEvent } from '../trophies.js';
 import { drillById } from '../drills.js';
 import { avatarSvg } from '../avatar.js';
 import { speak, stopSpeaking } from '../media.js';
@@ -454,7 +456,7 @@ export function startTactics(id, { onExit }) {
     phase = 'done';
     const won = r.status === 'won';
     const stars = E.starsFor(r);
-    result = await applyTacticsRound({ scenarioId: sc.id, stars, won, looked: r.stats.looked, receptions: r.stats.receptions });
+    result = await completeTacticsRound({ scenarioId: sc.id, stars, won, looked: r.stats.looked, receptions: r.stats.receptions });
     banner = `<div class="ft-banner ${won ? 'won' : 'lost'}">
       <div class="eyebrow">${won ? 'Through!' : 'Turned over'}</div>
       <h2>${esc(E.outcomeText(r))}</h2>
@@ -490,6 +492,9 @@ export function startTactics(id, { onExit }) {
       <div class="summary-hero"><div class="eyebrow">${r.status === 'won' ? 'Through their press' : 'Round over'}</div><h1>${esc(E.outcomeText(r))}</h1>
       <div style="margin:10px 0">${starRow(stars, true)}</div>
       ${result ? `<div class="summary-xp">+${result.xp} XP</div>${result.levelUp ? `<div class="event big" style="margin-top:8px">Level up! You're now level ${result.levelUp}</div>` : ''}` : ''}</div>
+      ${result && result.badges.length ? `<div class="stack" style="gap:8px">${result.badges.map(badgeEvent).join('')}</div>` : ''}
+      ${result && result.rewards.length ? `<div class="card" style="background:var(--orange-tint)"><b>New reward unlocked:</b> ${result.rewards.map((x) => esc(x.name)).join(', ')}. Equip it in Trophies.</div>` : ''}
+      ${result && result.newCard ? `<div class="card" style="background:var(--green-tint)"><b>Card upgrade!</b> You now have a ${esc(result.newCard.name)} card.</div>` : ''}
       <div class="card"><p>${habit}</p></div>
       <div class="stack" style="gap:8px"><h3>Your decisions</h3>
         ${h.map((e, i) => `<button class="ft-row" data-i="${i}"><span class="ft-grade ${GRADE_CLASS[e.grade]}">${E.GRADE_LABELS[e.grade]}</span><span class="ft-row-text"><b>${KIND_LABEL[e.kind]}.</b> ${esc(e.tip)}</span></button>`).join('')}
