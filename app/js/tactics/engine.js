@@ -26,10 +26,11 @@ const MID = { x: PITCH.L / 2, y: PITCH.W / 2 };
 //   tight     added to each marker's distance from his man (m): bigger is looser
 //   gap       how close the presser gets to the ball (m)
 //   passes, turns  added to the scenario's limits
+//   scanAll   players behind you are hidden before every move, not only when the ball comes to you
 export const DIFFICULTY = {
-  easy: { id: 'easy', label: 'Easy', blurb: 'They are a step slower and give you more room, and you get 2 extra passes.', defender: 4.5, react: 0.42, tight: 0.9, gap: 2.5, passes: 2, turns: 3 },
-  medium: { id: 'medium', label: 'Medium', blurb: 'A proper match press, like a good team plays.', defender: 5.2, react: 0.25, tight: 0, gap: 1.6, passes: 0, turns: 0 },
-  hard: { id: 'hard', label: 'Hard', blurb: 'They are quicker and mark tighter, and you get 1 pass fewer.', defender: 5.3, react: 0.24, tight: -0.3, gap: 1.5, passes: -1, turns: -1 },
+  easy: { id: 'easy', label: 'Easy', blurb: 'They are a step slower and give you more room, and you get 2 extra passes.', defender: 4.5, react: 0.42, tight: 0.9, gap: 2.5, passes: 2, turns: 3, scanAll: false },
+  medium: { id: 'medium', label: 'Medium', blurb: 'A proper match press. Players behind you stay hidden until you look.', defender: 5.2, react: 0.25, tight: 0, gap: 1.6, passes: 0, turns: 0, scanAll: true },
+  hard: { id: 'hard', label: 'Hard', blurb: 'Quicker, tighter marking and 1 pass fewer. Players behind you stay hidden until you look.', defender: 5.3, react: 0.24, tight: -0.3, gap: 1.5, passes: -1, turns: -1, scanAll: true },
 };
 export const DIFFICULTY_ORDER = ['easy', 'medium', 'hard'];
 const lv = (r) => DIFFICULTY[r.difficulty] || DIFFICULTY.medium;
@@ -113,11 +114,12 @@ export function createRound(scenario, { myNumber, difficulty = 'medium' } = {}) 
     passLimit: scenario.passLimit + d.passes, turnLimit: scenario.turnLimit + d.turns,
     players, carrier: first ? first.from : scenario.me, ball: null,
     passes: 0, turns: 0, status: 'playing', outcome: null,
-    facing: 0, closed: false, looks: 0, pending: null, firstLine: false,
-    lastSeen: {}, stats: { receptions: 0, looked: 0, looks: 0 }, history: [],
+    facing: 0, closed: false, looks: 0, pending: null, firstLine: false, awaitingMove: false,
+    lastSeen: {}, stats: { receptions: 0, looked: 0, looks: 0, moveChances: 0, moveScans: 0 }, history: [],
   };
   r.ball = pos(players[r.carrier]);
   faceBall(r);
+  updateSeen(r);
   return r;
 }
 
@@ -148,6 +150,7 @@ export function runLeadIn(r, scenario) {
     if (s.type === 'pressUp') {
       scenario.players.filter((p) => p.press).forEach((p) => { Object.assign(r.players[p.id], p.press); });
       frames.push(frame(r, s.dur));
+      updateSeen(r);
     } else if (s.type === 'pass') {
       r.carrier = s.from;
       r.ball = pos(r.players[s.from]);
@@ -157,6 +160,7 @@ export function runLeadIn(r, scenario) {
   r.passes = 0;
   r.turns = 0;
   faceBall(r);
+  afterAction(r);
   updateSeen(r);
   return frames;
 }
@@ -344,7 +348,14 @@ function separate(r) {
 
 // ---------- seeing: the blind side ----------
 export function fogActive(r) {
-  return r.status === 'playing' && (!!r.pending || r.carrier === r.me);
+  return r.status === 'playing' && (!!r.pending || r.carrier === r.me || (r.awaitingMove && !!lv(r).scanAll));
+}
+// After every action except your own run: if a teammate has the ball, your next decision is a
+// move, and you have not looked yet.
+function afterAction(r) {
+  const waiting = r.status === 'playing' && !r.pending && r.carrier !== r.me;
+  if (waiting) r.looks = 0;
+  r.awaitingMove = waiting;
 }
 export function inBlindSide(r, point) {
   const me = r.players[r.me];
@@ -469,6 +480,7 @@ function doPass(r, toId, lofted, opts = {}) {
 export function pass(r, toId, lofted = false) {
   if (!canPass(r, toId, lofted)) return null;
   const out = doPass(r, toId, lofted);
+  afterAction(r);
   updateSeen(r);
   return out;
 }
@@ -490,6 +502,7 @@ export function firstTouch(r, choice, bounceTo) {
   if (choice === 'bounce') {
     if (!bounceTo) return null;
     const out = doPass(r, bounceTo, false, { firstTime: true });
+    afterAction(r);
     updateSeen(r);
     return out;
   }
@@ -518,6 +531,7 @@ export function firstTouch(r, choice, bounceTo) {
       if (r.passes >= r.passLimit) finish(r, false, 'passes');
     }
   }
+  afterAction(r);
   updateSeen(r);
   return { frames: [frame(r, TOUCH)] };
 }
@@ -549,6 +563,7 @@ export function carry(r, target) {
       c.x = p.x; c.y = p.y;
       r.ball = pos(p); r.carrier = a.p.id;
       finish(r, false, 'tackled', { by: a.p.id, who: c.id });
+      afterAction(r);
       updateSeen(r);
       return { frames: [frame(r, Math.max(0.4, tc))] };
     }
@@ -562,6 +577,7 @@ export function carry(r, target) {
   r.facingForward = to.x >= from.x - 0.5;
   settle(r, r.carrier, {});
   if (r.status === 'playing' && r.turns >= r.turnLimit) finish(r, false, 'time');
+  afterAction(r);
   updateSeen(r);
   return { frames: [frame(r, Math.max(0.5, T))] };
 }
@@ -575,6 +591,7 @@ export function hold(r) {
   r.facingForward = false;
   settle(r, r.carrier, { sim: true });
   if (r.status === 'playing' && r.turns >= r.turnLimit) finish(r, false, 'time');
+  afterAction(r);
   updateSeen(r);
   return { frames: [frame(r, 1.0)] };
 }
@@ -595,6 +612,7 @@ export function moveMe(r, target) {
   me.x = to.x; me.y = to.y;
   react(r, { ball: pos(r.ball), carrierId: r.carrier, backward: false }, T + 0.15);
   faceBall(r);
+  r.awaitingMove = false;
   updateSeen(r);
   return { frames: [frame(r, Math.max(0.45, T))] };
 }
@@ -759,7 +777,8 @@ export function decideTouch(r, choice, bounceTo) {
   if (r.status === 'lost' && r.outcome && r.outcome.reason !== 'passes') chosen = Object.assign({}, chosen, { ok: false });
   const best = options.reduce((a, b) => (b.value > a.value ? b : a), options[0]);
   const grade = gradeChoice(options, chosen, (o) => !!o.risky);
-  const mark = markFor(grade, best.value - chosen.value);
+  const hiddenNow = awayList(before).some((a) => isHidden(before, a.id));
+  const mark = Math.max(1, markFor(grade, best.value - chosen.value) - (!looked && hiddenNow ? 1 : 0));
   const entry = { kind: 'touch', before: snapshot(before), chosen, best, grade, mark, looked, tip: touchTip(before, chosen, best, grade, looked) };
   record(r, entry);
   return Object.assign({ entry }, out);
@@ -954,6 +973,11 @@ function moveTip(r, intent, res, ideaBetter, betterSpot, bestRes) {
 export function decideMove(r, target, intent = 'show') {
   if (!INTENTS[intent]) intent = 'show';
   const before = cloneRound(r);
+  // Scanning: on Medium and Hard, did you look over your shoulder before this move?
+  const scan = !!lv(before).scanAll && before.awaitingMove && fogActive(before);
+  const hiddenIds = scan ? awayList(before).filter((a) => isHidden(before, a.id)).map((a) => a.id) : [];
+  const looked = scan && before.looks > 0;
+  const unseen = scan && !looked ? hiddenIds.map((id) => ({ id, seen: before.lastSeen[id] || null, at: pos(before.players[id]) })) : [];
   const spot = clampRun(before, target);
   const candidates = spotCandidates(before).map((p) => Object.assign({ p }, spotEval(before, p)));
   const stay = candidates[0];
@@ -989,7 +1013,17 @@ export function decideMove(r, target, intent = 'show') {
   let mark = markFor(grade, gap);
   if (res.ok) mark += 1; else mark -= 2;
   if (ideaBetter) mark -= 1;
+  if (scan && !looked && hiddenIds.length) mark -= 1;
   mark = Math.max(1, Math.min(10, mark));
+  if (scan) { r.stats.moveChances += 1; if (looked) r.stats.moveScans += 1; }
+  let scanText = '';
+  if (scan && looked) scanText = 'Good look. ';
+  else if (scan && hiddenIds.length) {
+    const moved = unseen.filter((u) => u.seen).map((u) => Object.assign({ d: dist(u.seen, u.at) }, u)).sort((a, b) => b.d - a.d)[0];
+    scanText = moved && moved.d >= 3
+      ? `You didn't look before moving: ${before.players[moved.id].label} had moved ${Math.round(moved.d)} metres since you last saw him. `
+      : 'You didn\'t look before moving. ';
+  }
   const showBetter = betterSpot && mark < 9;
   const bestRes = showBetter ? intentResult(before, intent, bestFor[intent], stay) : null;
   const entry = record(r, {
@@ -1001,7 +1035,8 @@ export function decideMove(r, target, intent = 'show') {
     bestIdea: ideaBetter ? { intent: ideaBetter, p: bestFor[ideaBetter].p } : null,
     marker: res.marker && stay.marker && mine.marker ? { id: res.marker, from: stay.marker.at, to: mine.marker.at } : null,
     grade: gradeFromMark(mark), mark,
-    tip: moveTip(before, intent, res, ideaBetter, showBetter, bestRes),
+    tip: scanText + moveTip(before, intent, res, ideaBetter, showBetter, bestRes),
+    scan, looked, unseen,
     showBetter,
     bestInfo: bestRes && bestRes.ok ? { opened: bestRes.opened || null, via: bestRes.via || null } : null,
   });

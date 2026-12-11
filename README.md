@@ -43,6 +43,7 @@ A turn-based decision game: learn a skill in a drill, then use it in a match sit
 - Scenario 1 is playable: a 9v9 goal kick against a mirror 3-4-1 that presses straight away. The player is the right-sided midfielder in a double pivot.
 - Each turn: move yourself (inside a circle), then choose the pass. Both teams react after every action.
 - When the ball comes to you: look over your shoulder (your blind side is hidden until you do), then choose your first touch: open up, bounce it first time, or shield it.
+- On Medium and Hard you also look before every move: players behind you are hidden (shown as "?" where you last saw them) until you tap Look. Moving without looking costs a mark, and the coach's view shows where they had really gone.
 - Passes are settled by who reaches the ball first, so results are predictable and the lesson is the decision.
 - Every decision is graded against the other options and gets a mark out of 10, with a tip; each round ends with a match rating (the average mark). A replay shows the best option and the players who were behind you.
 - Every move asks why: **Get the ball** (so they can pass to you), **Make space** (pull your marker away) or **Next pass** (ready for the one after). The game checks whether the run did what you said, and whether another idea was better here.
