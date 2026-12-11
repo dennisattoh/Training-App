@@ -129,7 +129,7 @@ export function startTactics(id, { onExit }) {
     pitch.setPlayers(Object.values(r.players), { me: r.me, homeColor, awayColor, homeGk: '#F2B705', awayGk: '#7C3AED', avatar });
     shown = { positions: E.snapshot(r).positions, ball: Object.assign({}, r.ball), carrier: r.carrier };
     phase = 'intro'; caption = ''; lastEntry = null; moveTarget = null; selected = null; lofted = false; options = null; rest = []; banner = null;
-    lastExtra = null; swapOn = false;
+    lastExtra = null; swapOn = false; roundSerial += 1; pvKey = '';
     coachEntry = null; coachResume = null;
     summaryEl.hidden = true;
     refresh();
@@ -167,8 +167,11 @@ export function startTactics(id, { onExit }) {
       o.runCircle = { at: me, r: E.RUN_RADIUS };
       const sp = swapOn && swapPartner();
       if (sp) o.arrows = [{ from: shown.positions[sp.id], to: me, color: '#C7D2FE', dashed: true, short: 1.4, width: 0.3 }];
+      // Where everyone will go if you run there: redrawn as you drag.
+      const pv = hints() ? movePreview() : null;
+      if (pv) o.paths = pathsTo(pv.positions, hidden);
       if (moveTarget) {
-        const color = hints() ? laneColorTo(moveTarget) : '#FFFFFF';
+        const color = !hints() ? '#FFFFFF' : pv ? laneColour(pv.lane) : laneColorTo(moveTarget);
         o.arrows = (o.arrows || []).concat([{ from: me, to: moveTarget, color: '#FFFFFF', dashed: true, short: 1.2, width: 0.3 }]);
         o.spots = [{ at: moveTarget, color, r: 1.7, fill: 'rgba(255,255,255,0.25)' }];
         if (hints()) o.lanes = [{ from: shown.ball, to: moveTarget, color, dash: '0.8 0.5' }];
@@ -177,6 +180,10 @@ export function startTactics(id, { onExit }) {
     if ((phase === 'play' || phase === 'carry') && r.status === 'playing') {
       if (hints() && phase === 'play') o.lanes = laneList(hidden);
       if (selected) o.arrows = [{ from: shown.ball, to: shown.positions[selected], color: '#FFFFFF', width: 0.5 }];
+      if (selected && hints() && phase === 'play') {
+        const pp = passPreview();
+        if (pp) o.paths = pathsTo(pp.positions, hidden, selected);
+      }
       o.selected = selected;
       if (phase === 'carry') o.runCircle = { at: shown.positions[r.carrier], r: E.CARRY_RADIUS };
       if (phase === 'carry' && moveTarget) o.spots = [{ at: moveTarget, color: '#FFFFFF', r: 1.2, fill: 'rgba(255,255,255,0.3)' }];
@@ -193,6 +200,57 @@ export function startTactics(id, { onExit }) {
     });
     return out;
   }
+  // A lofted pass goes over players in the way: say so when it is the way through.
+  function loftTip() {
+    if (!hints() || lofted || r.status !== 'playing') return '';
+    if (!options) options = E.passOptions(r);
+    const hidden = hiddenSet();
+    const usable = (o) => o.to !== r.me && !hidden.has(o.to);
+    const clear = (o) => o.ok && o.margin >= E.LABEL_LIMIT;
+    if (selected) {
+      const g = options.find((o) => o.to === selected && !o.lofted);
+      const l = options.find((o) => o.to === selected && o.lofted);
+      return g && !g.ok && l && clear(l) ? '<div class="ft-tipline">Along the ground that pass gets cut out. <b>Lofted</b>, it would get over them.</div>' : '';
+    }
+    const groundClear = options.some((o) => !o.lofted && usable(o) && clear(o));
+    const loftClear = options.filter((o) => o.lofted && usable(o) && clear(o)).sort((a, b) => b.value - a.value);
+    if (groundClear || !loftClear.length) return '';
+    return `<div class="ft-tipline">Every pass along the ground is blocked, but a <b>lofted</b> pass to ${esc(label(loftClear[0].to))} gets over them. Tap <b>Lofted</b> to see.</div>`;
+  }
+
+  // ---------- previews ----------
+  const PATH_AWAY = '#FFA3A3';
+  const PATH_HOME = '#A9CEFF';
+  let pvKey = ''; let pvVal = null; let roundSerial = 0;
+  // Players you can't see are judged from where you last saw them.
+  function believe() {
+    const b = {};
+    hiddenSet().forEach((pid) => { if (r.lastSeen[pid]) b[pid] = r.lastSeen[pid]; });
+    return b;
+  }
+  function cached(key, make) {
+    if (key !== pvKey) { pvKey = key; pvVal = make(); }
+    return pvVal;
+  }
+  function movePreview() {
+    const t = moveTarget || shown.positions[r.me];
+    return cached(`m|${roundSerial}|${r.history.length}|${t.x.toFixed(1)},${t.y.toFixed(1)}|${swapOn}|${r.looks}`, () => E.previewMove(r, t, { swap: !!(swapOn && swapPartner()), believe: believe() }));
+  }
+  function passPreview() {
+    return cached(`p|${roundSerial}|${r.history.length}|${selected}|${lofted}|${r.looks}`, () => E.previewPass(r, selected, lofted, { believe: believe() }));
+  }
+  function pathsTo(positions, hidden, skip = null) {
+    const out = [];
+    Object.keys(positions).forEach((pid) => {
+      if (pid === r.me || pid === skip || hidden.has(pid)) return;
+      const a = shown.positions[pid]; const b = positions[pid];
+      if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) < 1.0) return;
+      out.push({ from: a, to: b, color: r.players[pid].team === 'away' ? PATH_AWAY : PATH_HOME });
+    });
+    return out;
+  }
+  const laneColour = (l) => (!l.ok ? '#E5484D' : l.margin < 0.2 ? '#F5B700' : '#4ADE80');
+
   function laneColorTo(spot) {
     const sim = E.cloneRound(r);
     // Players you can't see are judged from where you last saw them.
@@ -325,7 +383,8 @@ export function startTactics(id, { onExit }) {
     if (phase === 'anim') return `${coachHtml()}<p class="ft-prompt muted">${esc(caption || '')}</p>`;
     if (phase === 'move') {
       const mustLook = fogOn() && r.looks === 0;
-      return `${coachHtml()}<p class="ft-prompt"><b>Your move.</b> ${esc(label(r.carrier))} has the ball. ${mustLook ? '<b>Look over your shoulder first:</b> players behind you are hidden. Then drag' : 'Drag'} yourself to a spot in the circle, or stay put, and tap <b>why</b>:</p>
+      const arrowsNote = hints() ? ` <span class="muted">The arrows show where everyone ${mustLook ? 'you can see ' : ''}will go if you run there.</span>` : '';
+      return `${coachHtml()}<p class="ft-prompt"><b>Your move.</b> ${esc(label(r.carrier))} has the ball. ${mustLook ? '<b>Look over your shoulder first:</b> players behind you are hidden. Then drag' : 'Drag'} yourself to a spot in the circle, or stay put, and tap <b>why</b>:${arrowsNote}</p>
         ${fogOn() ? `<div class="ft-actions">${lookBtn()}</div>` : ''}
         ${swapPartner() ? `<button class="ft-swapbtn${swapOn ? ' on' : ''}" id="swap" aria-pressed="${swapOn}"><b>⇄ Swap with ${esc(String(swapPartner().num))}</b><small>${swapOn ? 'On: he fills the spot you leave' : 'Tap to call it: he fills the spot you leave'}</small></button>` : ''}
         <div class="ft-intents">${E.INTENT_ORDER.map((k) => `<button data-intent="${k}"><b>${esc(E.INTENTS[k].label)}</b><small>${esc(E.INTENTS[k].sub)}</small></button>`).join('')}</div>
@@ -342,6 +401,7 @@ export function startTactics(id, { onExit }) {
       // Once he has picked a teammate to call to, the panel is just the calls (it fits a phone).
       const head = callable ? '' : `${coachHtml()}<p class="ft-prompt">${c} Tap a teammate to pass.${closed}${hints() ? ' <span class="muted">Green lanes are open, yellow is risky, red gets cut out.</span>' : ''}</p>`;
       return `${head}
+        ${loftTip()}
         ${passBtn}
         <div class="ft-actions">${lookBtn()}<button class="btn ${lofted ? 'ft-on' : ''}" id="loft" aria-pressed="${lofted}">Lofted: ${lofted ? 'on' : 'off'}</button><button class="btn" id="carry" ${E.canCarry(r) ? '' : 'disabled'}>Carry it</button><button class="btn" id="hold">Keep it</button></div>`;
     }

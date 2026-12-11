@@ -1,5 +1,5 @@
 // Network first, so updates show straight away; the cached copy is used offline.
-const CACHE = 'training-app-review-v1';
+const CACHE = 'training-app-preview-v1';
 const SHELL = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/main.js', './js/session.js', './js/state.js', './js/db.js', './js/drills.js',
