@@ -16,6 +16,21 @@ const AIR = 2.2; // a defender this close to where a lofted ball lands wins it i
 const THROUGH_SPACE = 1.5; // space a receiver facing forward needs when the ball arrives to count as through
 const TURN_SPACE = 5; // space a receiver with his back to goal needs to turn and count as through
 const SETTLE = 0.5; // time to control a pass
+// Calls to a teammate receiving with his back to goal, by how close the nearest opponent is
+// when the ball arrives: under TURN_TACKLE "Man on!" (shield it), up to TIME_FREE "Turn!",
+// beyond that "Time!" (turn and run with it).
+const TURN_TACKLE = 2.0; // turning with an opponent this close gets you tackled
+const TIME_FREE = 4.0; // this much room after a touch: turn and run with it
+const TIME_TACKLE = 1.5; // taking a touch with an opponent this close gets you tackled
+const TURN_THROUGH = 3.0; // room a teammate who has turned needs to count as through
+const TIME_EXTRA = 0.3; // a touch to control it gives them this long to close in
+export const CALLS = {
+  man: { id: 'man', label: 'Man on!', sub: 'shield it, play safe' },
+  turn: { id: 'turn', label: 'Turn!', sub: 'you have room to turn' },
+  time: { id: 'time', label: 'Time!', sub: 'turn and run with it' },
+  none: { id: 'none', label: 'Just pass', sub: 'say nothing' },
+};
+export const CALL_ORDER = ['man', 'turn', 'time', 'none'];
 const TOUCH = 0.6; // time for the first touch: turning or shielding
 const BLIND = (110 * Math.PI) / 180;
 const FRONT = (100 * Math.PI) / 180;
@@ -303,7 +318,9 @@ function react(r, ctx, T, delay = null) {
   const P = r.players;
   const L = lv(r);
   const targets = {};
+  const skip = ctx.skip || [];
   Object.values(P).forEach((p) => {
+    if (skip.includes(p.id)) return;
     if (p.team === 'away') targets[p.id] = awayTarget(r, p, ctx);
     else if (p.id !== r.me && p.id !== ctx.carrierId) targets[p.id] = homeTarget(r, p, ctx);
   });
@@ -320,7 +337,8 @@ function react(r, ctx, T, delay = null) {
     const p = P[id];
     const away = p.team === 'away';
     const speed = away ? L.defender : SPEED.mate;
-    const wait = delay != null ? delay : (away ? L.react : REACT);
+    let wait = delay != null ? delay : (away ? L.react : REACT);
+    if (ctx.hesitate && ctx.hesitate.ids.includes(id)) wait += ctx.hesitate.delay;
     const go = Math.max(0, T - wait) * speed;
     const n = moveToward(p, clampPitch(t), go);
     p.x = n.x; p.y = n.y;
@@ -388,10 +406,12 @@ function isThrough(r, id) {
   if (!p || p.team !== 'home' || p.role === 'gk') return false;
   if (p.x <= midfieldLine(r) + 0.5) return false;
   if (id === r.me) return !r.closed && nearestAway(r, p).d >= 1.6;
+  if (r.noTurn) return false;
   const space = r.arrival == null ? nearestAway(r, p).d : r.arrival;
   // A forward pass is received with your back to goal: you need room to turn. A pass from the
-  // side or from in front (a lay-off) is received facing forward: the third man.
-  return space >= (r.facingForward ? THROUGH_SPACE : TURN_SPACE);
+  // side or from in front (a lay-off) is received facing forward: the third man. A teammate
+  // who turned on your call needs TURN_THROUGH.
+  return space >= (r.turnNeed || (r.facingForward ? THROUGH_SPACE : TURN_SPACE));
 }
 function noteFirstLine(r) {
   const st = awayList(r).find((a) => a.line === 'front');
@@ -439,6 +459,7 @@ function doPass(r, toId, lofted, opts = {}) {
   const res = resolvePass(r, start, toId, lofted);
   const before = snapshot(r);
   const backward = res.rec.x < start.x - 3 || r.players[toId].role === 'gk';
+  r.noTurn = false; r.turnNeed = 0;
   if (!opts.leadIn) { r.passes += 1; r.turns += 1; }
   if (r.carrier === r.me) { r.looks = 0; r.closed = false; }
   if (!res.ok) {
@@ -471,15 +492,105 @@ function doPass(r, toId, lofted, opts = {}) {
     ];
     return { res, frames };
   }
+  // A teammate receiving with his back to goal acts on your call.
+  if (!r.facingForward && recv.role !== 'gk' && !opts.leadIn) {
+    const snap = snapshot(r);
+    const calls = opts.evalCalls ? callOutcomes(r, toId, start) : null;
+    const call = opts.call === undefined ? null : opts.call;
+    const t = mateTouch(r, toId, call, start, opts);
+    return { res, calls, callInfo: { call, action: t.action, near: t.near, nearId: t.nearId, snap }, frames: [frame(r, res.travel + t.dur * 0.5)] };
+  }
   react(r, { ball: res.rec, carrierId: toId, backward }, SETTLE, 0);
   faceBall(r);
   settle(r, toId, opts);
   return { res, frames: [frame(r, res.travel + SETTLE * 0.5)] };
 }
 
-export function pass(r, toId, lofted = false) {
+// The first touch of a teammate who receives with his back to goal. call is 'man', 'turn',
+// 'time', null (you said nothing) or 'auto' (he does the right thing: used when judging).
+// Said nothing? On Easy he works it out; on Medium and Hard he only sees in front of him.
+function mateTouch(r, toId, call, start, opts = {}) {
+  const p = r.players[toId];
+  const near = nearestAway(r, p, { field: true });
+  const d = near.d;
+  let action;
+  if (call === 'man') action = 'shield';
+  else if (call === 'turn') action = 'turn';
+  else if (call === 'time') action = 'time';
+  else if (call === 'auto' || !lv(r).scanAll) action = d < TURN_TACKLE ? 'shield' : 'turn';
+  else {
+    const face = angleOf(p, start);
+    const seen = awayList(r).filter((a) => a.role !== 'gk' && angleDiff(angleOf(p, a), face) <= BLIND);
+    const fd = seen.length ? Math.min(...seen.map((a) => dist(a, p))) : Infinity;
+    action = fd < 3 ? 'shield' : 'turn';
+  }
+  const info = { action, near: d, nearId: near.p ? near.p.id : null };
+  const lose = (by) => {
+    r.ball = along(p, unit(p, by), 0.8);
+    r.carrier = by.id;
+    finish(r, false, 'tackled', { by: by.id, who: toId });
+  };
+  const ctx = { ball: pos(p), carrierId: toId, backward: false };
+  if (action === 'turn' && d < TURN_TACKLE) {
+    react(r, { ball: pos(p), carrierId: null, backward: false }, SETTLE * 0.6, 0);
+    lose(near.p);
+    return Object.assign(info, { dur: SETTLE });
+  }
+  if (action === 'shield') {
+    react(r, ctx, SETTLE, 0);
+    r.noTurn = true; r.facingForward = false;
+    faceBall(r);
+    settle(r, toId, opts);
+    return Object.assign(info, { dur: SETTLE });
+  }
+  if (action === 'turn') {
+    react(r, ctx, SETTLE, 0);
+    r.facingForward = true; r.turnNeed = TURN_THROUGH;
+    r.arrival = nearestAway(r, p).d;
+    faceBall(r);
+    settle(r, toId, opts);
+    return Object.assign(info, { dur: SETTLE });
+  }
+  // Time: a touch to control it, then turn and run with it if there is room, or keep it.
+  react(r, ctx, SETTLE + TIME_EXTRA, 0);
+  const n2 = nearestAway(r, p, { field: true });
+  if (n2.d < TIME_TACKLE) { lose(n2.p); return Object.assign(info, { dur: SETTLE + TIME_EXTRA }); }
+  if (n2.d >= TIME_FREE) {
+    const to = clampPitch(along(p, unit(p, { x: p.x + 10, y: p.y + (MID.y - p.y) * 0.15 }), 4), 1);
+    p.x = to.x; p.y = to.y; r.ball = pos(to);
+    react(r, { ball: pos(to), carrierId: toId, backward: false }, 4 / SPEED.dribble, 0);
+    r.facingForward = true; r.turnNeed = TURN_THROUGH;
+    r.arrival = nearestAway(r, p).d;
+  } else {
+    r.noTurn = true; r.facingForward = false;
+  }
+  faceBall(r);
+  settle(r, toId, opts);
+  return Object.assign(info, { dur: SETTLE + TIME_EXTRA + 0.6 });
+}
+
+function callValue(s, toId, x0) {
+  if (s.status === 'lost') return -2;
+  if (s.status === 'won') return 3;
+  const p = s.players[toId];
+  const d = nearestAway(s, p).d;
+  return (s.facingForward && !s.noTurn ? 1.2 : 0.6) + (0.3 * Math.min(d, 6)) / 6 + 0.05 * Math.max(0, p.x - x0);
+}
+// What each call would lead to, tried on copies of the moment the ball arrives.
+function callOutcomes(r, toId, start) {
+  const x0 = r.players[toId].x;
+  const out = {};
+  CALL_ORDER.forEach((c) => {
+    const sim = cloneRound(r);
+    mateTouch(sim, toId, c === 'none' ? null : c, start, { sim: true });
+    out[c] = { value: callValue(sim, toId, x0), status: sim.status, by: sim.outcome && sim.outcome.by };
+  });
+  return out;
+}
+
+export function pass(r, toId, lofted = false, call = null) {
   if (!canPass(r, toId, lofted)) return null;
-  const out = doPass(r, toId, lofted);
+  const out = doPass(r, toId, lofted, { call: call === 'none' ? null : call, evalCalls: true });
   afterAction(r);
   updateSeen(r);
   return out;
@@ -553,6 +664,7 @@ export function carry(r, target) {
   const D = dist(from, to);
   const u = unit(from, to);
   r.turns += 1;
+  r.noTurn = false; r.turnNeed = 0;
   for (let s = 0.5; s <= D + 1e-9; s += 0.4) {
     const p = along(from, u, s);
     const tc = s / SPEED.dribble;
@@ -586,6 +698,7 @@ export function hold(r) {
   if (r.status !== 'playing' || r.pending) return null;
   const c = r.players[r.carrier];
   r.turns += 1;
+  r.noTurn = false; r.turnNeed = 0;
   react(r, { ball: pos(c), carrierId: r.carrier, backward: false }, 1.0);
   r.arrival = nearestAway(r, c).d;
   r.facingForward = false;
@@ -603,14 +716,41 @@ export function clampRun(r, target) {
   return to;
 }
 
-export function moveMe(r, target) {
+export function partnerOf(r) {
+  return homeList(r).find((p) => p.behave && p.behave.type === 'pivot') || null;
+}
+
+// Swap: your partner fills the spot you leave, straight away, and the two players marking you
+// hesitate ("who's got who?"), longer if your runs cross.
+function segmentsCross(a, b, c, d) {
+  const o = (p, q, r2) => Math.sign((q.x - p.x) * (r2.y - p.y) - (q.y - p.y) * (r2.x - p.x));
+  return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
+}
+
+export function moveMe(r, target, { swap = false } = {}) {
   if (r.status !== 'playing' || r.pending || r.carrier === r.me) return null;
   const me = r.players[r.me];
+  const from = pos(me);
   const to = clampRun(r, target);
   const d = dist(me, to);
   const T = d / SPEED.me + 0.1;
   me.x = to.x; me.y = to.y;
-  react(r, { ball: pos(r.ball), carrierId: r.carrier, backward: false }, T + 0.15);
+  const ctx = { ball: pos(r.ball), carrierId: r.carrier, backward: false };
+  const partner = swap ? partnerOf(r) : null;
+  if (partner && partner.id !== r.carrier) {
+    const spot = clampPitch(from, 1.5);
+    const startP = pos(partner);
+    const markers = awayList(r).filter((a) => a.behave && a.behave.type === 'mark' && (a.behave.mark === r.me || a.behave.mark === partner.id)).map((a) => a.id);
+    ctx.skip = [partner.id];
+    ctx.hesitate = { ids: markers, delay: segmentsCross(from, to, startP, spot) ? 0.8 : 0.5 };
+    // He sets off when you shout, so he gets there (up to 14 metres).
+    const n = moveToward(partner, spot, 14);
+    partner.x = n.x; partner.y = n.y;
+    // He holds your old spot from now on.
+    partner.behave = Object.assign({}, partner.behave, { base: spot, push: 0.3 });
+    r.swaps = (r.swaps || 0) + 1;
+  }
+  react(r, ctx, T + 0.15);
   faceBall(r);
   r.awaitingMove = false;
   updateSeen(r);
@@ -633,6 +773,7 @@ function scoreAfterPass(before, after, res, toId) {
   let value = 1 + 0.6 * prog + 0.25 * bypass * (0.4 + 0.6 * free) + 1.2 * free;
   if (pressure < THROUGH_SPACE) value -= 0.6;
   if (res.margin < 0.25) value -= (0.25 - Math.max(0, res.margin)) * 5;
+  if (after.carrier === toId && after.turnNeed) value += 0.5; // he turned on your call: facing forward
   const won = after.status === 'won';
   if (won) value += 3;
   return { value, ok: true, margin: res.margin, by: res.by, prog, bypass, pressure, won };
@@ -645,8 +786,21 @@ export function passOptions(r, { deep = true } = {}) {
     [false, true].forEach((lofted) => {
       if (!canPass(r, p.id, lofted)) return;
       const sim = cloneRound(r);
-      const { res } = doPass(sim, p.id, lofted, { sim: true });
-      const score = scoreAfterPass(r, sim, res, p.id);
+      const first = doPass(sim, p.id, lofted, { sim: true, call: 'auto' });
+      const { res } = first;
+      let score = scoreAfterPass(r, sim, res, p.id);
+      let call = null; let calls = null;
+      // A pass he receives with his back to goal is judged with the best call.
+      if (first.callInfo && deep) {
+        // The best call, judged the same way as your call is judged.
+        const s1 = cloneRound(r);
+        const cv = doPass(s1, p.id, lofted, { sim: true, call: 'man', evalCalls: true }).calls;
+        calls = { man: cv.man.value, turn: cv.turn.value, time: cv.time.value, none: cv.none.value };
+        call = ['man', 'turn', 'time'].reduce((a, b) => (cv[b].value > cv[a].value + 1e-9 ? b : a), 'man');
+        const s2 = cloneRound(r);
+        const o2 = doPass(s2, p.id, lofted, { sim: true, call });
+        score = scoreAfterPass(r, s2, o2.res, p.id);
+      }
       if (score.ok && p.id === r.me && deep) {
         const touches = touchOptions(sim);
         const best = touches.reduce((a, b) => (b.value > a.value ? b : a), touches[0]);
@@ -654,10 +808,18 @@ export function passOptions(r, { deep = true } = {}) {
         else if (best.choice === 'open') score.value += 0.3;
         score.won = best.won;
       }
-      out.push(Object.assign({ kind: 'pass', to: p.id, lofted }, score));
+      out.push(Object.assign({ kind: 'pass', to: p.id, lofted, call, calls }, score));
     });
   });
   return out;
+}
+
+// Will this pass reach him with his back to goal, so that a call matters?
+export function callApplies(r, toId, lofted = false) {
+  const p = r.players[toId];
+  if (!p || toId === r.me || p.team !== 'home' || p.role === 'gk' || !canPass(r, toId, lofted)) return false;
+  const res = resolvePass(r, r.ball, toId, lofted);
+  return res.rec.x - r.ball.x > 3;
 }
 
 // The first-touch choices while the ball is on its way to you.
@@ -735,10 +897,10 @@ function record(r, entry) {
   return entry;
 }
 
-export function decidePass(r, toId, lofted = false) {
+export function decidePass(r, toId, lofted = false, call = null) {
   const before = cloneRound(r);
   const options = passOptions(before);
-  const out = pass(r, toId, lofted);
+  const out = pass(r, toId, lofted, call);
   if (!out) return null;
   let chosen = options.find((o) => o.to === toId && o.lofted === lofted);
   if (!chosen) chosen = { kind: 'pass', to: toId, lofted, value: -2, ok: out.res.ok };
@@ -748,7 +910,42 @@ export function decidePass(r, toId, lofted = false) {
   const mark = markFor(grade, best.value - chosen.value);
   const entry = { kind: 'pass', before: snapshot(before), chosen, best, grade, mark, tip: passTip(before, chosen, best, grade) };
   record(r, entry);
-  return Object.assign({ entry }, out);
+  let callEntry = null;
+  if (out.callInfo && out.calls) callEntry = record(r, gradeCall(before, toId, call || 'none', out.calls, out.callInfo));
+  return Object.assign({ entry, callEntry }, out);
+}
+
+// Your call to a teammate receiving with his back to goal: was it the right one?
+function gradeCall(r, toId, chosen, calls, info) {
+  const bestId = ['man', 'turn', 'time'].reduce((a, b) => (calls[b].value > calls[a].value + 1e-9 ? b : a), 'man');
+  const best = calls[bestId].value;
+  const mine = calls[chosen] || calls.none;
+  const lost = mine.status === 'lost';
+  let mark;
+  if (lost) mark = 2;
+  else if (chosen === 'none') mark = mine.value >= best - 0.05 ? 7 : mine.value >= best - 0.6 ? 5 : 4;
+  else mark = mine.value >= best - 0.05 ? 10 : mine.value >= best - 0.6 ? 7 : 5;
+  const right = !lost && chosen !== 'none' && mine.value >= best - 0.05;
+  const him = nameNum(r, toId);
+  const by = info.nearId && r.players[info.nearId] ? r.players[info.nearId].label : 'a defender';
+  const say = (c) => `"${CALLS[c].label}"`;
+  const why = { man: `${by} was right behind him`, turn: 'he had room to turn', time: 'he had time to turn and run with it' };
+  let tip;
+  if (right) tip = `Right call: ${why[bestId]}.`;
+  else if (lost && chosen === 'none') tip = `He couldn't see ${by} behind him, turned and lost it. Shout ${say('man')}`;
+  else if (lost && chosen === 'turn') tip = `Wrong call: ${by} was right on his back. Shout ${say('man')}`;
+  else if (lost) tip = `He took a touch and ${by} nicked it. Shout ${say('man')}`;
+  else if (chosen === 'none') tip = `It worked, but tell him! Shout ${say(bestId)}: he can't see behind him.`;
+  else if (chosen === 'man') tip = `He had more time than that: shout ${say(bestId)} and he can play forward.`;
+  else if (chosen === 'time' && bestId === 'turn') tip = `He had room to turn but not to run with it: shout ${say('turn')}`;
+  else if (chosen === 'turn' && bestId === 'time') tip = `Good, he turned. With that much room, ${say('time')} lets him run with it too.`;
+  else tip = `Better: shout ${say(bestId)}`;
+  if (!/[.!?]$/.test(tip)) tip += '.';
+  return {
+    kind: 'call', call: chosen, bestCall: bestId, right, to: toId, nearId: info.nearId, near: info.near,
+    before: info.snap, chosen: { kind: 'call', call: chosen }, best: { kind: 'call', call: bestId },
+    mark, grade: gradeFromMark(mark), tip: `To ${him}: ${tip}`,
+  };
 }
 
 function passTip(r, chosen, best, grade) {
@@ -856,9 +1053,9 @@ function markerOf(r) {
   return m || nearestAway(r, r.players[r.me], { field: true }).p;
 }
 
-export function spotEval(r, spot, { intents = true } = {}) {
+export function spotEval(r, spot, { intents = true, swap = false } = {}) {
   const sim = cloneRound(r);
-  moveMe(sim, spot);
+  moveMe(sim, spot, { swap });
   const at = pos(sim.players[sim.me]);
   if (sim.status !== 'playing') return { value: -1, vShow: -2, vSpace: -2, vNext: -2, toMe: null, at };
   const options = passOptions(sim, { deep: false });
@@ -970,8 +1167,10 @@ function moveTip(r, intent, res, ideaBetter, betterSpot, bestRes) {
   return a + b;
 }
 
-export function decideMove(r, target, intent = 'show') {
+export function decideMove(r, target, intent = 'show', { swap = false } = {}) {
   if (!INTENTS[intent]) intent = 'show';
+  const partner = partnerOf(r);
+  if (!partner || partner.id === r.carrier) swap = false;
   const before = cloneRound(r);
   // Scanning: on Medium and Hard, did you look over your shoulder before this move?
   const scan = !!lv(before).scanAll && before.awaitingMove && fogActive(before);
@@ -981,12 +1180,12 @@ export function decideMove(r, target, intent = 'show') {
   const spot = clampRun(before, target);
   const candidates = spotCandidates(before).map((p) => Object.assign({ p }, spotEval(before, p)));
   const stay = candidates[0];
-  const mine = Object.assign({ p: spot }, spotEval(before, spot));
+  const mine = Object.assign({ p: spot }, spotEval(before, spot, { swap }));
   const all = candidates.concat([mine]);
   const best = all.reduce((a, b) => (b.value > a.value ? b : a));
   const bestFor = {};
   INTENT_ORDER.forEach((k) => { bestFor[k] = all.reduce((a, b) => (vOf(b, k) > vOf(a, k) ? b : a)); });
-  const out = moveMe(r, spot);
+  const out = moveMe(r, spot, { swap });
   if (!out) return null;
   const gap = best.value - mine.value;
   let grade;
@@ -1035,12 +1234,46 @@ export function decideMove(r, target, intent = 'show') {
     bestIdea: ideaBetter ? { intent: ideaBetter, p: bestFor[ideaBetter].p } : null,
     marker: res.marker && stay.marker && mine.marker ? { id: res.marker, from: stay.marker.at, to: mine.marker.at } : null,
     grade: gradeFromMark(mark), mark,
-    tip: scanText + moveTip(before, intent, res, ideaBetter, showBetter, bestRes),
-    scan, looked, unseen,
+    tip: scanText + moveTip(before, intent, res, ideaBetter, showBetter, bestRes) + (swap ? '' : swapHint(before, spot, mine)),
+    scan, looked, unseen, swap,
     showBetter,
     bestInfo: bestRes && bestRes.ok ? { opened: bestRes.opened || null, via: bestRes.via || null } : null,
   });
-  return Object.assign({ entry }, out);
+  const swapEntry = swap ? record(r, gradeSwap(before, spot, mine, partner)) : null;
+  return Object.assign({ entry, swapEntry }, out);
+}
+
+// Would calling a swap have helped? Only mentioned when it clearly would.
+function swapHint(r, spot, mine) {
+  const p = partnerOf(r);
+  if (!p || p.id === r.carrier) return '';
+  const w = spotEval(r, spot, { swap: true, intents: false });
+  return w.value - mine.value >= 0.6 ? ` Calling a swap with ${nameNum(r, p.id)} would have helped here.` : '';
+}
+
+// Your swap call: did it free someone?
+function gradeSwap(r, spot, mine, partner) {
+  const plain = spotEval(r, spot);
+  const diff = mine.value - plain.value;
+  let freed = null; let gain = 0.15;
+  const toMe = (e) => (e.toMe && e.toMe.ok ? e.toMe.margin : -1);
+  if (toMe(mine) >= LABEL_LIMIT && toMe(mine) - toMe(plain) > gain) { freed = r.me; gain = toMe(mine) - toMe(plain); }
+  Object.entries(mine.margins || {}).forEach(([id, m]) => {
+    const was = plain.margins && plain.margins[id] != null ? plain.margins[id] : -1;
+    if (m >= LABEL_LIMIT && m - was > gain) { freed = id; gain = m - was; }
+  });
+  let mark; let tip;
+  if (diff >= 0.25 || (freed && diff > -0.1)) {
+    mark = 10;
+    tip = `Good swap: their markers hesitated${freed ? ` and ${freed === r.me ? 'you' : nameNum(r, freed)} came free` : ''}.`;
+  } else if (diff > -0.25) { mark = 6; tip = 'The swap didn\'t change much here. Swap when it pulls a marker out of a passing lane.'; }
+  else { mark = 4; tip = 'The swap made it harder: it moved your partner out of a good spot.'; }
+  return {
+    kind: 'call', call: 'swap', right: mark >= 9, mark, grade: gradeFromMark(mark), tip,
+    before: snapshot(r), chosen: { kind: 'call', call: 'swap' }, best: null,
+    swapRun: { me: { from: pos(r.players[r.me]), to: spot }, partner: { id: partner.id, from: pos(r.players[partner.id]), to: pos(r.players[r.me]) } },
+    freed,
+  };
 }
 
 // ---------- marks out of 10 ----------

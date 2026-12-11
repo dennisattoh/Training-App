@@ -321,7 +321,7 @@ export async function logMatch(id, log) {
 // XP for the stars (and a new best), Vision when he looks before receiving, Focus when he gets through.
 export const TACTICS_WIN_BONUS = { easy: 0, medium: 10, hard: 20 };
 
-export async function completeTacticsRound({ scenarioId, difficulty = 'medium', stars, won, looked, receptions, rating = null }) {
+export async function completeTacticsRound({ scenarioId, difficulty = 'medium', stars, won, looked, receptions, rating = null, calls = null }) {
   const t = tacticsProgress();
   const levelBefore = playerLevel().level;
   const tierBefore = cardTier();
@@ -340,6 +340,7 @@ export async function completeTacticsRound({ scenarioId, difficulty = 'medium', 
   t.receptions += receptions;
   if (receptions) bumpRating('vision', 0.4 * (looked / receptions));
   if (won) bumpRating('focus', 0.2);
+  if (calls && calls.total) bumpRating('voice', 0.3 * (calls.right / calls.total));
   const bonus = won ? (TACTICS_WIN_BONUS[difficulty] || 0) : 0;
   const roundXp = 10 + stars * 10 + bonus + (stars > before ? 10 : 0);
   state.progress.xp += roundXp;

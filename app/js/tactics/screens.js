@@ -19,8 +19,12 @@ function markBadge(e, cls = '') {
   if (typeof e.mark !== 'number') return `<span class="ft-grade ${GRADE_CLASS[e.grade]}">${E.GRADE_LABELS[e.grade]}</span>`;
   return `<span class="ft-mark ${GRADE_CLASS[e.grade]} ${cls}" aria-label="${e.mark} out of 10">${e.mark}</span>`;
 }
-const kindText = (e) => `${KIND_LABEL[e.kind]}${e.intent ? `: ${E.INTENTS[e.intent].label.toLowerCase()}` : ''}`;
-const KIND_LABEL = { move: 'Your move', pass: 'Pass', touch: 'First touch', carry: 'Carry', hold: 'Keep it' };
+const KIND_LABEL = { move: 'Your move', pass: 'Pass', touch: 'First touch', carry: 'Carry', hold: 'Keep it', call: 'Your call' };
+const kindHead = (e) => { const t = kindText(e); return /[.!?]$/.test(t) ? t : `${t}.`; };
+function kindText(e) {
+  if (e.kind === 'call') return e.call === 'swap' ? 'Your call: Swap!' : `Your call: ${E.CALLS[e.call] ? E.CALLS[e.call].label : ''}`;
+  return `${KIND_LABEL[e.kind]}${e.intent ? `: ${E.INTENTS[e.intent].label.toLowerCase()}` : ''}`;
+}
 const eyeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12 C5 6 19 6 22 12 C19 18 5 18 2 12 Z"/><circle cx="12" cy="12" r="3"/></svg>';
 
 function starRow(n, big = false) {
@@ -88,6 +92,7 @@ export function startTactics(id, { onExit }) {
   const lvl = () => E.DIFFICULTY[difficulty];
 
   let r; let shown; let phase; let caption; let lastEntry; let moveTarget; let selected; let lofted; let options; let rest; let banner;
+  let lastExtra = null; let swapOn = false;
   let coachEntry = null; let coachResume = null;
 
   view.innerHTML = `<div class="ft-play">
@@ -124,6 +129,7 @@ export function startTactics(id, { onExit }) {
     pitch.setPlayers(Object.values(r.players), { me: r.me, homeColor, awayColor, homeGk: '#F2B705', awayGk: '#7C3AED', avatar });
     shown = { positions: E.snapshot(r).positions, ball: Object.assign({}, r.ball), carrier: r.carrier };
     phase = 'intro'; caption = ''; lastEntry = null; moveTarget = null; selected = null; lofted = false; options = null; rest = []; banner = null;
+    lastExtra = null; swapOn = false;
     coachEntry = null; coachResume = null;
     summaryEl.hidden = true;
     refresh();
@@ -159,9 +165,11 @@ export function startTactics(id, { onExit }) {
     if (phase === 'move') {
       const me = shown.positions[r.me];
       o.runCircle = { at: me, r: E.RUN_RADIUS };
+      const sp = swapOn && swapPartner();
+      if (sp) o.arrows = [{ from: shown.positions[sp.id], to: me, color: '#C7D2FE', dashed: true, short: 1.4, width: 0.3 }];
       if (moveTarget) {
         const color = hints() ? laneColorTo(moveTarget) : '#FFFFFF';
-        o.arrows = [{ from: me, to: moveTarget, color: '#FFFFFF', dashed: true, short: 1.2, width: 0.3 }];
+        o.arrows = (o.arrows || []).concat([{ from: me, to: moveTarget, color: '#FFFFFF', dashed: true, short: 1.2, width: 0.3 }]);
         o.spots = [{ at: moveTarget, color, r: 1.7, fill: 'rgba(255,255,255,0.25)' }];
         if (hints()) o.lanes = [{ from: shown.ball, to: moveTarget, color, dash: '0.8 0.5' }];
       }
@@ -244,6 +252,20 @@ export function startTactics(id, { onExit }) {
       }
       return o;
     }
+    if (e.kind === 'call' && e.call === 'swap' && e.swapRun) {
+      const sr = e.swapRun;
+      o.arrows.push({ from: sr.me.from, to: sr.me.to, color: COL.blue, short: 0.4 });
+      o.arrows.push({ from: sr.partner.from, to: sr.partner.to, color: COL.blue, dashed: true, short: 1.2 });
+      if (e.freed && e.freed !== r.me && b.positions[e.freed]) o.arrows.push({ from: b.ball, to: b.positions[e.freed], color: COL.green, dashed: true });
+      if (e.freed === r.me) o.lanes.push({ from: b.ball, to: sr.me.to, color: COL.green, dash: '0.8 0.5' });
+      return o;
+    }
+    if (e.kind === 'call') {
+      const at = b.positions[e.to];
+      if (at) o.spots.push({ at, color: e.right ? COL.green : COL.gold, r: 2.2, label: `"${E.CALLS[e.bestCall].label}"` });
+      if (at && e.nearId && b.positions[e.nearId]) o.arrows.push({ from: b.positions[e.nearId], to: at, color: COL.red, dashed: true, short: 1.4, width: 0.3 });
+      return o;
+    }
     const from = b.ball;
     const target = (x) => (x && x.to ? b.positions[x.to] : null);
     if (e.chosen.p) o.arrows.push({ from, to: e.chosen.p, color: COL.blue });
@@ -273,12 +295,14 @@ export function startTactics(id, { onExit }) {
   }
 
   // ---------- the panel ----------
+  function coachLine(e, id) {
+    const text = hints() ? esc(e.tip) : `<span class="muted">${esc(kindText(e))}. Tips are in the replay, or turn hints on.</span>`;
+    const show = hints() && e.before ? `<button class="ft-showme" data-show="${id}">Show me</button>` : '';
+    return `<div class="ft-coach ${GRADE_CLASS[e.grade]}">${markBadge(e)}<span class="grow">${text}</span>${show}</div>`;
+  }
   function coachHtml() {
     if (!lastEntry || !lastEntry.grade) return '';
-    const e = lastEntry;
-    const text = hints() ? esc(e.tip) : `<span class="muted">${kindText(e)}. Tips are in the replay, or turn hints on.</span>`;
-    const show = hints() && e.before ? '<button class="ft-showme" id="showme">Show me</button>' : '';
-    return `<div class="ft-coach ${GRADE_CLASS[e.grade]}">${markBadge(e)}<span class="grow">${text}</span>${show}</div>`;
+    return coachLine(lastEntry, 'main') + (lastExtra && lastExtra.grade ? coachLine(lastExtra, 'extra') : '');
   }
   function lookBtn() {
     if (!fogOn()) return '';
@@ -294,7 +318,7 @@ export function startTactics(id, { onExit }) {
         <p class="muted ft-level-note">${esc(lvl().blurb)}</p>
         <p class="ft-prompt"><b>${esc(sc.goal.replace('{passes}', r.passLimit))}</b></p>
         <button class="btn orange big block" id="start">Kick off</button>
-        <ol class="ft-how"><li><b>Move:</b> drag yourself to a spot, then tap why: to get the ball, to make space, or for the next pass.</li><li><b>Pass:</b> tap a teammate. You choose every pass.</li><li><b>Ball coming to you?</b> Look over your shoulder, then pick your first touch.</li></ol>
+        <ol class="ft-how"><li><b>Move:</b> drag yourself to a spot, then tap why: to get the ball, to make space, or for the next pass.</li><li><b>Pass:</b> tap a teammate. You choose every pass.</li><li><b>Ball coming to you?</b> Look over your shoulder, then pick your first touch.</li><li><b>Passing forward to a teammate?</b> Shout to him: Man on, Turn or Time.</li></ol>
         <p class="muted" style="font-size:15px">${esc(sc.blurb)}</p>
       </div>`;
     }
@@ -303,14 +327,21 @@ export function startTactics(id, { onExit }) {
       const mustLook = fogOn() && r.looks === 0;
       return `${coachHtml()}<p class="ft-prompt"><b>Your move.</b> ${esc(label(r.carrier))} has the ball. ${mustLook ? '<b>Look over your shoulder first:</b> players behind you are hidden. Then drag' : 'Drag'} yourself to a spot in the circle, or stay put, and tap <b>why</b>:</p>
         ${fogOn() ? `<div class="ft-actions">${lookBtn()}</div>` : ''}
+        ${swapPartner() ? `<button class="ft-swapbtn${swapOn ? ' on' : ''}" id="swap" aria-pressed="${swapOn}"><b>⇄ Swap with ${esc(String(swapPartner().num))}</b><small>${swapOn ? 'On: he fills the spot you leave' : 'Tap to call it: he fills the spot you leave'}</small></button>` : ''}
         <div class="ft-intents">${E.INTENT_ORDER.map((k) => `<button data-intent="${k}"><b>${esc(E.INTENTS[k].label)}</b><small>${esc(E.INTENTS[k].sub)}</small></button>`).join('')}</div>
         <p class="muted ft-movenote">${moveTarget ? 'Moving to the white circle.' : 'Staying where you are.'}</p>`;
     }
     if (phase === 'play') {
       const c = r.carrier === r.me ? '<b>You have the ball.</b>' : `<b>${esc(label(r.carrier))} has the ball.</b>`;
       const closed = r.carrier === r.me && r.closed ? ' Your back is to goal, so you can only pass back or sideways.' : '';
-      const passBtn = selected ? `<button class="btn primary big block" id="pass">${lofted ? 'Loft it' : 'Pass'} to ${esc(label(selected))}</button>` : '';
-      return `${coachHtml()}<p class="ft-prompt">${c} Tap a teammate to pass.${closed}${hints() ? ' <span class="muted">Green lanes are open, yellow is risky, red gets cut out.</span>' : ''}</p>
+      const callable = selected && E.callApplies(r, selected, lofted);
+      const passBtn = !selected ? '' : callable
+        ? `<div class="ft-callhead"><b>${lofted ? 'Loft it' : 'Pass'} to ${esc(label(selected))}</b>, back to goal. Shout to him:</div>
+          <div class="ft-calls">${E.CALL_ORDER.map((c) => `<button data-call="${c}"><b>${esc(E.CALLS[c].label)}</b><small>${esc(E.CALLS[c].sub)}</small></button>`).join('')}</div>`
+        : `<button class="btn primary big block" id="pass">${lofted ? 'Loft it' : 'Pass'} to ${esc(label(selected))}</button>`;
+      // Once he has picked a teammate to call to, the panel is just the calls (it fits a phone).
+      const head = callable ? '' : `${coachHtml()}<p class="ft-prompt">${c} Tap a teammate to pass.${closed}${hints() ? ' <span class="muted">Green lanes are open, yellow is risky, red gets cut out.</span>' : ''}</p>`;
+      return `${head}
         ${passBtn}
         <div class="ft-actions">${lookBtn()}<button class="btn ${lofted ? 'ft-on' : ''}" id="loft" aria-pressed="${lofted}">Lofted: ${lofted ? 'on' : 'off'}</button><button class="btn" id="carry" ${E.canCarry(r) ? '' : 'disabled'}>Carry it</button><button class="btn" id="hold">Keep it</button></div>`;
     }
@@ -340,7 +371,12 @@ export function startTactics(id, { onExit }) {
     on('#start', () => begin());
     panelEl.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('click', () => pickLevel(b.dataset.level)));
     panelEl.querySelectorAll('[data-intent]').forEach((b) => b.addEventListener('click', () => commitMove(moveTarget || shown.positions[r.me], b.dataset.intent)));
-    on('#showme', () => { if (lastEntry) openCoach(lastEntry, phaseResume()); });
+    panelEl.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => {
+      const e = b.dataset.show === 'extra' ? lastExtra : lastEntry;
+      if (e) openCoach(e, phaseResume());
+    }));
+    on('#swap', () => { swapOn = !swapOn; refresh(); });
+    panelEl.querySelectorAll('[data-call]').forEach((b) => b.addEventListener('click', () => { if (selected) commitPass(selected, b.dataset.call); }));
     on('#coach-ok', () => closeCoach());
     on('#pass', () => { if (selected) commitPass(selected); });
     on('#loft', () => { lofted = !lofted; selected = null; refresh(); });
@@ -403,7 +439,7 @@ export function startTactics(id, { onExit }) {
         panelEl.insertAdjacentHTML('afterbegin', `<div class="ft-coach safe"><span class="ft-grade">Can't</span><span>${lofted ? 'A lofted pass needs time and 12 to 25 metres.' : (r.closed && r.carrier === r.me ? 'Your back is to goal: you can\'t see that pass.' : 'Too far for that pass.')}</span></div>`);
         return;
       }
-      if (selected === pid) { commitPass(pid); return; }
+      if (selected === pid) { commitPass(pid, 'none'); return; }
       selected = pid;
       refresh();
     } else if (phase === 'carry') {
@@ -470,6 +506,11 @@ export function startTactics(id, { onExit }) {
   }
   const paint = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
 
+  function swapPartner() {
+    const p = E.partnerOf(r);
+    return p && p.id !== r.carrier ? p : null;
+  }
+
   // Where to go back to after a "Show me" opened from the panel.
   function phaseResume() {
     const was = phase;
@@ -511,24 +552,28 @@ export function startTactics(id, { onExit }) {
     phase = 'anim'; caption = 'Moving…';
     refresh();
     await paint();
-    const out = E.decideMove(r, target, intent);
+    const out = E.decideMove(r, target, intent, { swap: swapOn });
+    swapOn = false;
     if (!out) { nextTurn(); return; }
-    lastEntry = out.entry;
+    lastEntry = out.entry; lastExtra = out.swapEntry || null;
     await animate(out.frames);
     if (!alive) return;
     if (r.status !== 'playing') { endRound(); return; }
     options = null; selected = null;
-    afterDecision(out.entry, () => { phase = 'play'; refresh(); });
+    afterDecision(worst(out.entry, out.swapEntry), () => { phase = 'play'; refresh(); });
   }
 
-  async function commitPass(to) {
+  // Of a decision and the call that went with it, the coach's view shows the weaker one.
+  function worst(a, b) { return b && typeof b.mark === 'number' && b.mark < a.mark ? b : a; }
+
+  async function commitPass(to, call = 'none') {
     const toMe = to === r.me;
     phase = 'anim'; caption = toMe ? 'Here it comes…' : 'Passing…';
     refresh();
     await paint();
-    const out = E.decidePass(r, to, lofted);
+    const out = E.decidePass(r, to, lofted, call);
     if (!out) { nextTurn(); return; }
-    lastEntry = out.entry;
+    lastEntry = out.entry; lastExtra = out.callEntry || null;
     if (toMe && out.res.ok) {
       phase = 'incoming';
       speak('Look, look, ball!');
@@ -540,7 +585,7 @@ export function startTactics(id, { onExit }) {
     }
     refresh();
     await animate(out.frames);
-    afterDecision(out.entry, nextTurn);
+    afterDecision(worst(out.entry, out.callEntry), nextTurn);
   }
 
   async function commitTouch(choice, bounceTo) {
@@ -550,7 +595,7 @@ export function startTactics(id, { onExit }) {
     rest = [];
     const out = E.decideTouch(r, choice, bounceTo);
     if (!out) { nextTurn(); return; }
-    lastEntry = out.entry;
+    lastEntry = out.entry; lastExtra = null;
     refresh();
     await animate(out.frames);
     afterDecision(out.entry, nextTurn);
@@ -562,7 +607,7 @@ export function startTactics(id, { onExit }) {
     await paint();
     const out = E.decideCarry(r, target);
     if (!out) { nextTurn(); return; }
-    lastEntry = out.entry;
+    lastEntry = out.entry; lastExtra = null;
     refresh();
     await animate(out.frames);
     afterDecision(out.entry, nextTurn);
@@ -574,7 +619,7 @@ export function startTactics(id, { onExit }) {
     await paint();
     const out = E.decideHold(r);
     if (!out) { nextTurn(); return; }
-    lastEntry = out.entry;
+    lastEntry = out.entry; lastExtra = null;
     refresh();
     await animate(out.frames);
     afterDecision(out.entry, nextTurn);
@@ -585,7 +630,8 @@ export function startTactics(id, { onExit }) {
     phase = 'done';
     const won = r.status === 'won';
     const stars = E.starsFor(r);
-    result = await completeTacticsRound({ scenarioId: sc.id, difficulty, stars, won, looked: r.stats.looked + r.stats.moveScans, receptions: r.stats.receptions + r.stats.moveChances, rating: E.matchRating(r) });
+    result = await completeTacticsRound({ scenarioId: sc.id, difficulty, stars, won, looked: r.stats.looked + r.stats.moveScans, receptions: r.stats.receptions + r.stats.moveChances, rating: E.matchRating(r),
+      calls: { right: r.history.filter((e) => e.kind === 'call' && e.right).length, total: r.history.filter((e) => e.kind === 'call').length } });
     banner = `<div class="ft-banner ${won ? 'won' : 'lost'}">
       <div class="eyebrow">${won ? 'Through!' : 'Turned over'}</div>
       <h2>${esc(E.outcomeText(r))}</h2>
@@ -603,6 +649,7 @@ export function startTactics(id, { onExit }) {
     if (r.stats.receptions > r.stats.looked || r.stats.moveChances > r.stats.moveScans) out.push('scan-wall-fingers');
     if (h.some((x) => x.kind === 'touch' && x.chosen.choice === 'open' && x.grade === 'lost')) out.push('left-wall');
     if (h.some((x) => x.kind === 'touch' && x.best && x.best.choice === 'open' && x.chosen.choice !== 'open')) out.push('left-across');
+    if (h.some((x) => x.kind === 'call' && x.call !== 'swap' && !x.right)) out.push('voice-tv');
     return [...new Set(out)].slice(0, 2).map(drillById).filter(Boolean);
   }
   function showSummary() {
@@ -619,11 +666,15 @@ export function startTactics(id, { onExit }) {
     const won = r.status === 'won';
     const rating = E.matchRating(r);
     const moves = h.filter((e) => e.kind === 'move' && e.intent);
-    const thinking = moves.length ? `<div class="card stack" style="gap:6px"><h3>Your thinking</h3>
+    const callsMade = h.filter((e) => e.kind === 'call' && e.call !== 'swap');
+    const swaps = h.filter((e) => e.kind === 'call' && e.call === 'swap');
+    const thinking = moves.length || callsMade.length ? `<div class="card stack" style="gap:6px"><h3>Your thinking</h3>
       ${E.INTENT_ORDER.filter((k) => moves.some((e) => e.intent === k)).map((k) => {
     const list = moves.filter((e) => e.intent === k);
     return `<div class="spread"><span>${esc(E.INTENTS[k].label)}</span><b>${list.filter((e) => e.intentOk).length} of ${list.length} worked</b></div>`;
   }).join('')}
+      ${callsMade.length ? `<div class="spread"><span>Calls to a teammate</span><b>${callsMade.filter((e) => e.right).length} of ${callsMade.length} right</b></div>` : ''}
+      ${swaps.length ? `<div class="spread"><span>Swaps</span><b>${swaps.filter((e) => e.right).length} of ${swaps.length} helped</b></div>` : ''}
       ${moves.some((e) => e.ideaBetter) ? '<p class="muted" style="font-size:14px">Tap a move below to see when another idea was better.</p>' : ''}</div>` : '';
     const idx = E.DIFFICULTY_ORDER.indexOf(difficulty);
     const up = E.DIFFICULTY[E.DIFFICULTY_ORDER[idx + 1]];
@@ -651,7 +702,7 @@ export function startTactics(id, { onExit }) {
       <div class="card"><p>${habit}</p></div>
       ${thinking}
       <div class="stack" style="gap:8px"><h3>Your decisions</h3>
-        ${h.map((e, i) => `<button class="ft-row" data-i="${i}">${markBadge(e)}<span class="ft-row-text"><b>${esc(kindText(e))}.</b> ${esc(e.tip)}</span></button>`).join('')}
+        ${h.map((e, i) => `<button class="ft-row" data-i="${i}">${markBadge(e)}<span class="ft-row-text"><b>${esc(kindHead(e))}</b> ${esc(e.tip)}</span></button>`).join('')}
       </div>
       ${tips.length ? `<div class="card stack" style="gap:8px"><h3>Practise it</h3>${tips.map((d) => `<a class="btn block" href="#/drill/${d.id}">${esc(d.title)} drill</a>`).join('')}</div>` : ''}
       <div class="ft-actions"><button class="btn primary big" id="replay" ${h.length ? '' : 'disabled'}>Watch the replay</button><button class="btn orange big" id="again">Play again</button></div>
@@ -678,7 +729,7 @@ export function startTactics(id, { onExit }) {
       const p = panelEl;
       const bestText = e.kind === 'touch' && e.best ? ` <span class="muted">Best: ${e.best.choice === 'open' ? 'open up' : e.best.choice === 'protect' ? 'shield it' : 'bounce it'}.</span>` : '';
       p.innerHTML = `<div class="ft-coachhead"><div class="eyebrow">Replay · decision ${i + 1} of ${h.length}</div>${legend(e)}</div>
-        <div class="ft-coach ${GRADE_CLASS[e.grade]}">${markBadge(e, 'big')}<span class="grow"><b>${esc(kindText(e))}.</b> ${esc(e.tip)}${bestText}</span></div>
+        <div class="ft-coach ${GRADE_CLASS[e.grade]}">${markBadge(e, 'big')}<span class="grow"><b>${esc(kindHead(e))}</b> ${esc(e.tip)}${bestText}</span></div>
         <p class="muted" style="font-size:14px">The replay shows everyone, including players who were behind you.</p>
         <div class="ft-actions"><button class="btn" id="prev" ${i === 0 ? 'disabled' : ''}>Back</button><button class="btn primary" id="next" ${i >= h.length - 1 ? 'disabled' : ''}>Next</button><button class="btn" id="done">Done</button></div>`;
       p.querySelector('#prev').addEventListener('click', () => { i -= 1; show(); });
