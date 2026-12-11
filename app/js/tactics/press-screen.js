@@ -76,6 +76,7 @@ export function startPress(id, { onExit }) {
     shown = { positions: P.pressSnapshot(r).positions, ball: Object.assign({}, r.ball), carrier: r.carrier };
     phase = 'intro'; caption = ''; moveTarget = null; call = 'none'; banner = null; result = null;
     lastEntry = null; lastExtra = null; coachEntry = null; coachResume = null;
+    roundSerial += 1; pvKey = '';
     summaryEl.hidden = true;
     refresh();
   }
@@ -111,14 +112,38 @@ export function startPress(id, { onExit }) {
         o.arrows.push({ from: me, to: moveTarget, color: '#FFFFFF', dashed: true, short: 1.2, width: 0.3 });
         o.spots.push({ at: moveTarget, color: '#F5B700', r: 1.6, fill: 'rgba(255,255,255,0.25)' });
       }
+      // Where everyone will be when he is ready to pass, if you run there (with your call).
+      const pv = hints() ? pressPreview() : null;
+      if (pv) o.paths = pathsTo(pv.positions, hidden);
       const pt = partner();
-      if (pt && call !== 'none') {
+      if (pt && call !== 'none' && !pv) {
         const pp = shown.positions[pt.id];
         const to = call === 'press' ? f.rec : shown.positions[r.myMan];
         o.arrows.push({ from: pp, to, color: '#C7D2FE', dashed: true, short: 1.6, width: 0.28 });
       }
     }
     return o;
+  }
+  let pvKey = ''; let pvVal = null; let roundSerial = 0;
+  function pressPreview() {
+    const t = moveTarget || shown.positions[r.me];
+    const key = `${roundSerial}|${r.history.length}|${t.x.toFixed(1)},${t.y.toFixed(1)}|${call}|${r.looks}`;
+    if (key !== pvKey) {
+      const b = {};
+      hiddenSet().forEach((pid) => { if (r.lastSeen[pid]) b[pid] = r.lastSeen[pid]; });
+      pvKey = key; pvVal = P.previewPress(r, t, { call, believe: b });
+    }
+    return pvVal;
+  }
+  function pathsTo(positions, hidden) {
+    const out = [];
+    Object.keys(positions).forEach((pid) => {
+      if (pid === r.me || hidden.has(pid)) return;
+      const a = shown.positions[pid]; const b = positions[pid];
+      if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) < 1.0) return;
+      out.push({ from: a, to: b, color: r.players[pid].team === 'away' ? '#FFA3A3' : '#A9CEFF' });
+    });
+    return out;
   }
   function coachOverlay(e) {
     const b = e.before;
@@ -184,7 +209,7 @@ export function startPress(id, { onExit }) {
       const f = r.flight;
       const mustLook = fogOn() && r.looks === 0;
       const pt = partner();
-      return `${coachHtml()}<p class="ft-prompt"><b>${esc(cap(name(f.from)))} passes to ${esc(name(f.to))}.</b> ${mustLook ? '<b>Look over your shoulder first.</b> Then drag' : 'Drag'} yourself to a spot (or stay), tell ${pt ? esc(String(pt.num)) : 'your partner'}, and tap <b>why</b>:</p>
+      return `${coachHtml()}<p class="ft-prompt"><b>${esc(cap(name(f.from)))} passes to ${esc(name(f.to))}.</b> ${mustLook ? '<b>Look over your shoulder first.</b> Then drag' : 'Drag'} yourself to a spot (or stay), tell ${pt ? esc(String(pt.num)) : 'your partner'}, and tap <b>why</b>:${hints() ? ' <span class="muted">The arrows show where everyone will be when he is ready to pass.</span>' : ''}</p>
         ${fogOn() ? `<div class="ft-actions"><button class="btn ft-look" id="look" ${r.looks ? 'disabled' : ''}>${eyeIcon}${r.looks ? 'Looked' : 'Look'}</button></div>` : ''}
         <div class="ft-pcalls" role="radiogroup" aria-label="Tell your partner">${P.PARTNER_CALL_ORDER.map((c) => `<button role="radio" aria-checked="${c === call}" class="${c === call ? 'on' : ''}" data-pcall="${c}">${esc(P.PARTNER_CALLS[c].label)}</button>`).join('')}</div>
         <div class="ft-intents ft-pintents">${P.PRESS_INTENT_ORDER.map((k) => `<button data-pintent="${k}"><b>${esc(P.PRESS_INTENTS[k].label)}</b><small>${esc(k === 'mark' ? 'stay goal-side of their 6' : P.PRESS_INTENTS[k].sub)}</small></button>`).join('')}</div>`;

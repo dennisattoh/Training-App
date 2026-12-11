@@ -427,6 +427,18 @@ export function playOn(r, spot, { call = 'none' } = {}) {
   return { frames };
 }
 
+// Where everyone will be when the receiver is ready to pass, if you run to spot (a copy;
+// players you can't see are placed where you last saw them).
+export function previewPress(r, spot, { call = 'none', believe = null } = {}) {
+  if (r.status !== 'playing' || !r.flight) return null;
+  const s = clonePress(r);
+  Object.entries(believe || {}).forEach(([id, at]) => { if (s.players[id] && at) Object.assign(s.players[id], { x: at.x, y: at.y }); });
+  const out = playOn(s, spot, { call });
+  if (!out || !out.frames.length) return null;
+  const f = out.frames[Math.min(1, out.frames.length - 1)];
+  return { positions: f.positions };
+}
+
 // ---------- judging your run ----------
 function outcomeValue(s) {
   if (s.status === 'won') return s.outcome.reason === 'long' ? 2 : 3;

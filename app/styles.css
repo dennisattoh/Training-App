@@ -435,3 +435,6 @@ textarea { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12
 .cr-item.cr-unsure .cr-verdict button.on { background: #C98A00; }
 .cr-note { width: 100%; box-sizing: border-box; }
 #cr-text { width: 100%; box-sizing: border-box; font-size: 14px; }
+
+/* Footy Tactics: a hint line (e.g. try a lofted pass) */
+.ft-tipline { background: var(--green-tint); border-radius: 12px; padding: 8px 12px; font-size: 15px; line-height: 1.35; }

@@ -43,9 +43,9 @@ const MID = { x: PITCH.L / 2, y: PITCH.W / 2 };
 //   passes, turns  added to the scenario's limits
 //   scanAll   players behind you are hidden before every move, not only when the ball comes to you
 export const DIFFICULTY = {
-  easy: { id: 'easy', label: 'Easy', blurb: 'They are a step slower and give you more room, and you get 2 extra passes.', defender: 4.5, react: 0.42, tight: 0.9, gap: 2.5, passes: 2, turns: 3, scanAll: false },
-  medium: { id: 'medium', label: 'Medium', blurb: 'A proper match press. Players behind you stay hidden until you look.', defender: 5.2, react: 0.25, tight: 0, gap: 1.6, passes: 0, turns: 0, scanAll: true },
-  hard: { id: 'hard', label: 'Hard', blurb: 'Quicker, tighter marking and 1 pass fewer. Players behind you stay hidden until you look.', defender: 5.3, react: 0.24, tight: -0.3, gap: 1.5, passes: -1, turns: -1, scanAll: true },
+  easy: { id: 'easy', label: 'Easy', blurb: 'They are slower and give you lots of room, and you get 4 extra passes.', defender: 4.3, react: 0.45, tight: 1.1, gap: 2.7, passes: 4, turns: 5, scanAll: false },
+  medium: { id: 'medium', label: 'Medium', blurb: 'They press and mark you closely, and you get 3 extra passes. Players behind you stay hidden until you look.', defender: 4.5, react: 0.42, tight: 0.9, gap: 2.5, passes: 3, turns: 4, scanAll: true },
+  hard: { id: 'hard', label: 'Hard', blurb: 'A quicker, tighter press, with 1 extra pass. Players behind you stay hidden until you look.', defender: 4.85, react: 0.33, tight: 0.45, gap: 2.05, passes: 1, turns: 2, scanAll: true },
 };
 export const DIFFICULTY_ORDER = ['easy', 'medium', 'hard'];
 const lv = (r) => DIFFICULTY[r.difficulty] || DIFFICULTY.medium;
@@ -761,7 +761,7 @@ export function moveMe(r, target, { swap = false } = {}) {
 }
 
 // ---------- judging decisions ----------
-const LABEL_LIMIT = 0.2;
+export const LABEL_LIMIT = 0.2;
 
 function scoreAfterPass(before, after, res, toId) {
   const lostIt = after.status === 'lost' && after.outcome && after.outcome.reason !== 'passes';
@@ -815,6 +815,28 @@ export function passOptions(r, { deep = true } = {}) {
     });
   });
   return out;
+}
+
+// ---------- previews: where everyone will be ----------
+// The same rules as the real thing, played on a copy. believe: players you can't see, placed
+// where you last saw them, so a preview never gives away what is behind you.
+function believed(r, believe) {
+  const sim = cloneRound(r);
+  Object.entries(believe || {}).forEach(([id, at]) => { if (sim.players[id] && at) Object.assign(sim.players[id], { x: at.x, y: at.y }); });
+  return sim;
+}
+export function previewMove(r, target, { swap = false, believe = null } = {}) {
+  if (r.status !== 'playing' || r.pending || r.carrier === r.me) return null;
+  const sim = believed(r, believe);
+  moveMe(sim, target, { swap });
+  const lane = sim.status === 'playing' ? resolvePass(sim, sim.ball, sim.me, false) : { ok: false, margin: -1 };
+  return { positions: snapshot(sim).positions, lane: { ok: lane.ok, margin: lane.margin } };
+}
+export function previewPass(r, toId, lofted = false, { believe = null } = {}) {
+  if (!canPass(r, toId, lofted)) return null;
+  const sim = believed(r, believe);
+  const out = doPass(sim, toId, lofted, { sim: true, call: 'auto' });
+  return { positions: out.frames && out.frames.length ? out.frames[out.frames.length - 1].positions : snapshot(sim).positions };
 }
 
 // Will this pass reach him with his back to goal, so that a call matters?
