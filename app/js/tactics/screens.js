@@ -2,7 +2,7 @@
 import * as E from './engine.js';
 import { SCENARIOS, MOMENTS, SKILLS, scenarioById } from './scenarios.js';
 import { createPitch } from './pitch.js';
-import { state, saveSettings, tacticsProgress } from '../state.js';
+import { state, saveSettings, tacticsProgress, tacticsDifficulty, setTacticsDifficulty } from '../state.js';
 import { completeTacticsRound } from '../rewards.js';
 import { badgeEvent } from '../trophies.js';
 import { drillById } from '../drills.js';
@@ -19,6 +19,12 @@ function starRow(n, big = false) {
   return `<span class="ft-stars${big ? ' big' : ''}" aria-label="${n} of 3 stars">${[0, 1, 2].map((i) => icons.star.replace('<svg ', `<svg class="${i < n ? 'on' : ''}" `)).join('')}</span>`;
 }
 
+// Stars at each difficulty, e.g. Easy ★★★  Medium ★☆☆  Hard ☆☆☆.
+function levelStars(t, id) {
+  const lv = t.levels[id] || {};
+  return `<div class="ft-lvrow">${E.DIFFICULTY_ORDER.map((d) => `<span class="ft-lvstars"><span>${E.DIFFICULTY[d].label}</span>${starRow(lv[d] || 0)}</span>`).join('')}</div>`;
+}
+
 function awayColorFor(home) {
   const n = parseInt(home.slice(1), 16);
   const r = (n >> 16) & 255; const g = (n >> 8) & 255; const b = n & 255;
@@ -33,7 +39,8 @@ export function renderTacticsMenu(mode = 'moment') {
   const card = (s) => `<${s.playable ? `a href="#/tactics/play/${s.id}"` : 'div aria-disabled="true"'} class="ft-card ${s.playable ? '' : 'soon'}">
       <span class="ft-card-num">${s.num}</span>
       <div class="stack" style="gap:5px"><h3>${esc(s.title)}</h3><p class="muted" style="font-size:14.5px">${esc(s.blurb)}</p>
-      <div class="row" style="gap:6px"><span class="chip">${esc(s.position)}</span>${s.playable ? starRow(t.best[s.id] || 0) : '<span class="chip orange">Coming soon</span>'}</div></div>
+      <div class="row" style="gap:6px"><span class="chip">${esc(s.position)}</span>${s.playable ? '' : '<span class="chip orange">Coming soon</span>'}</div>
+      ${s.playable ? levelStars(t, s.id) : ''}</div>
     </${s.playable ? 'a' : 'div'}>`;
   const skillCard = (k) => {
     const drill = k.drill ? drillById(k.drill) : null;
@@ -69,13 +76,15 @@ export function startTactics(id, { onExit }) {
   const teamColor = (pid) => (pid.startsWith('h-') ? homeColor : awayColor);
   const midIds = sc.players.filter((p) => p.line === 'mid').map((p) => p.id);
   if (state.settings.tacticsHints == null) state.settings.tacticsHints = true;
+  let difficulty = tacticsDifficulty(sc.id);
+  const lvl = () => E.DIFFICULTY[difficulty];
 
   let r; let shown; let phase; let caption; let lastEntry; let moveTarget; let selected; let lofted; let options; let rest; let banner;
 
   view.innerHTML = `<div class="ft-play">
     <div class="ft-top">
       <button class="iconbtn ft-exit" id="ft-exit" aria-label="Leave the game">${icons.close}</button>
-      <div class="grow"><div class="eyebrow">Footy Tactics · Scenario ${sc.num}</div><div class="ft-title">${esc(sc.title)}</div></div>
+      <div class="grow"><div class="eyebrow" id="ft-eyebrow"></div><div class="ft-title">${esc(sc.title)}</div></div>
       <div class="ft-count" id="ft-count"></div>
       <button class="ft-toggle" id="ft-hints"></button>
     </div>
@@ -102,7 +111,7 @@ export function startTactics(id, { onExit }) {
   });
 
   function newRound() {
-    r = E.createRound(sc, { myNumber: state.profile.number });
+    r = E.createRound(sc, { myNumber: state.profile.number, difficulty });
     pitch.setPlayers(Object.values(r.players), { me: r.me, homeColor, awayColor, homeGk: '#F2B705', awayGk: '#7C3AED', avatar });
     shown = { positions: E.snapshot(r).positions, ball: Object.assign({}, r.ball), carrier: r.carrier };
     phase = 'intro'; caption = ''; lastEntry = null; moveTarget = null; selected = null; lofted = false; options = null; rest = []; banner = null;
@@ -189,11 +198,14 @@ export function startTactics(id, { onExit }) {
   }
   function panelHtml() {
     if (phase === 'intro') {
+      const lv = tacticsProgress().levels[sc.id] || {};
       return `<div class="stack" style="gap:10px">
-        <p class="ft-prompt"><b>${esc(sc.goal)}</b></p>
-        <p class="muted" style="font-size:15px">${esc(sc.blurb)}</p>
-        <ol class="ft-how"><li><b>Move:</b> drag yourself to a spot where you can help.</li><li><b>Pass:</b> tap a teammate. You choose every pass.</li><li><b>Ball coming to you?</b> Look over your shoulder, then pick your first touch.</li></ol>
+        <div class="ft-level" role="radiogroup" aria-label="Difficulty">${E.DIFFICULTY_ORDER.map((d) => `<button role="radio" aria-checked="${d === difficulty}" class="${d === difficulty ? 'on' : ''}" data-level="${d}"><b>${E.DIFFICULTY[d].label}</b>${starRow(lv[d] || 0)}</button>`).join('')}</div>
+        <p class="muted ft-level-note">${esc(lvl().blurb)}</p>
+        <p class="ft-prompt"><b>${esc(sc.goal.replace('{passes}', r.passLimit))}</b></p>
         <button class="btn orange big block" id="start">Kick off</button>
+        <ol class="ft-how"><li><b>Move:</b> drag yourself to a spot where you can help.</li><li><b>Pass:</b> tap a teammate. You choose every pass.</li><li><b>Ball coming to you?</b> Look over your shoulder, then pick your first touch.</li></ol>
+        <p class="muted" style="font-size:15px">${esc(sc.blurb)}</p>
       </div>`;
     }
     if (phase === 'anim') return `${coachHtml()}<p class="ft-prompt muted">${esc(caption || '')}</p>`;
@@ -227,6 +239,7 @@ export function startTactics(id, { onExit }) {
   function bindPanel() {
     const on = (sel, fn) => { const b = panelEl.querySelector(sel); if (b) b.addEventListener('click', fn); };
     on('#start', () => begin());
+    panelEl.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('click', () => pickLevel(b.dataset.level)));
     on('#stay', () => commitMove(shown.positions[r.me]));
     on('#go', () => { if (moveTarget) commitMove(moveTarget); });
     on('#pass', () => { if (selected) commitPass(selected); });
@@ -247,6 +260,7 @@ export function startTactics(id, { onExit }) {
   }
   function refresh() {
     if (!alive) return;
+    view.querySelector('#ft-eyebrow').textContent = `${lvl().label} · Scenario ${sc.num} · Footy Tactics`;
     hintsBtn.textContent = `Hints ${hints() ? 'on' : 'off'}`;
     hintsBtn.classList.toggle('on', hints());
     hintsBtn.setAttribute('aria-pressed', String(hints()));
@@ -354,6 +368,13 @@ export function startTactics(id, { onExit }) {
   }
   const paint = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
 
+  async function pickLevel(d) {
+    if (!E.DIFFICULTY[d]) return;
+    difficulty = d;
+    await setTacticsDifficulty(sc.id, d);
+    newRound();
+  }
+
   // ---------- turns ----------
   async function begin() {
     phase = 'anim';
@@ -456,7 +477,7 @@ export function startTactics(id, { onExit }) {
     phase = 'done';
     const won = r.status === 'won';
     const stars = E.starsFor(r);
-    result = await completeTacticsRound({ scenarioId: sc.id, stars, won, looked: r.stats.looked, receptions: r.stats.receptions });
+    result = await completeTacticsRound({ scenarioId: sc.id, difficulty, stars, won, looked: r.stats.looked, receptions: r.stats.receptions });
     banner = `<div class="ft-banner ${won ? 'won' : 'lost'}">
       <div class="eyebrow">${won ? 'Through!' : 'Turned over'}</div>
       <h2>${esc(E.outcomeText(r))}</h2>
@@ -486,24 +507,40 @@ export function startTactics(id, { onExit }) {
     const habit = r.stats.receptions
       ? `You looked over your shoulder before <b>${r.stats.looked} of ${r.stats.receptions}</b> passes to you.`
       : 'The ball never came to you. Get into a spot where your team can find you.';
+    const won = r.status === 'won';
+    const idx = E.DIFFICULTY_ORDER.indexOf(difficulty);
+    const up = E.DIFFICULTY[E.DIFFICULTY_ORDER[idx + 1]];
+    const down = E.DIFFICULTY[E.DIFFICULTY_ORDER[idx - 1]];
+    let levelCard = '';
+    if (won && up) {
+      levelCard = `<div class="card stack ft-stepup" style="gap:8px"><div class="eyebrow">Next level</div><h3>Ready for ${up.label}?</h3>
+        <p class="muted">${esc(up.blurb)}</p><button class="btn orange big block" data-go-level="${up.id}">Play ${up.label}</button></div>`;
+    } else if (won) {
+      levelCard = `<div class="card" style="background:var(--green-tint)">${stars === 3 ? "<b>3 stars on Hard.</b> You've mastered this one!" : '<b>You beat Hard!</b> Now do it with no risky passes for 3 stars.'}</div>`;
+    } else if (down) {
+      levelCard = `<p class="muted" style="text-align:center">Finding ${lvl().label} tough? <button class="ft-link" data-go-level="${down.id}">Try ${down.label}</button></p>`;
+    }
     summaryEl.hidden = false;
     summaryEl.scrollTop = 0;
     summaryEl.innerHTML = `<div class="stack" style="max-width:720px;margin:0 auto">
-      <div class="summary-hero"><div class="eyebrow">${r.status === 'won' ? 'Through their press' : 'Round over'}</div><h1>${esc(E.outcomeText(r))}</h1>
+      <div class="summary-hero"><div class="eyebrow">${won ? 'Through their press' : 'Round over'} · ${lvl().label}</div><h1>${esc(E.outcomeText(r))}</h1>
       <div style="margin:10px 0">${starRow(stars, true)}</div>
-      ${result ? `<div class="summary-xp">+${result.xp} XP</div>${result.levelUp ? `<div class="event big" style="margin-top:8px">Level up! You're now level ${result.levelUp}</div>` : ''}` : ''}</div>
+      ${result ? `<div class="summary-xp">+${result.xp} XP</div>${result.bonus ? `<div class="muted">Includes +${result.bonus} XP for winning on ${lvl().label}</div>` : ''}${result.levelUp ? `<div class="event big" style="margin-top:8px">Level up! You're now level ${result.levelUp}</div>` : ''}` : ''}</div>
       ${result && result.badges.length ? `<div class="stack" style="gap:8px">${result.badges.map(badgeEvent).join('')}</div>` : ''}
       ${result && result.rewards.length ? `<div class="card" style="background:var(--orange-tint)"><b>New reward unlocked:</b> ${result.rewards.map((x) => esc(x.name)).join(', ')}. Equip it in Trophies.</div>` : ''}
       ${result && result.newCard ? `<div class="card" style="background:var(--green-tint)"><b>Card upgrade!</b> You now have a ${esc(result.newCard.name)} card.</div>` : ''}
+      ${won ? levelCard : ''}
       <div class="card"><p>${habit}</p></div>
       <div class="stack" style="gap:8px"><h3>Your decisions</h3>
         ${h.map((e, i) => `<button class="ft-row" data-i="${i}"><span class="ft-grade ${GRADE_CLASS[e.grade]}">${E.GRADE_LABELS[e.grade]}</span><span class="ft-row-text"><b>${KIND_LABEL[e.kind]}.</b> ${esc(e.tip)}</span></button>`).join('')}
       </div>
       ${tips.length ? `<div class="card stack" style="gap:8px"><h3>Practise it</h3>${tips.map((d) => `<a class="btn block" href="#/drill/${d.id}">${esc(d.title)} drill</a>`).join('')}</div>` : ''}
       <div class="ft-actions"><button class="btn primary big" id="replay" ${h.length ? '' : 'disabled'}>Watch the replay</button><button class="btn orange big" id="again">Play again</button></div>
+      ${won ? '' : levelCard}
       <a class="btn ghost block" href="#/tactics">All scenarios</a>
     </div>`;
     summaryEl.querySelector('#again').addEventListener('click', () => newRound());
+    summaryEl.querySelectorAll('[data-go-level]').forEach((b) => b.addEventListener('click', () => pickLevel(b.dataset.goLevel)));
     summaryEl.querySelector('#replay').addEventListener('click', () => startReplay(0));
     summaryEl.querySelectorAll('.ft-row').forEach((b) => b.addEventListener('click', () => startReplay(Number(b.dataset.i))));
   }

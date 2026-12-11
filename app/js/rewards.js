@@ -6,8 +6,9 @@
 //                    sets the card: Bronze, Silver (65), Gold (75), Elite (85).
 //   Session rating   Every session gets a score out of 10, like a match rating.
 //                    8.5 or more is Player of the session.
-//   Badges           25 badges, most with Bronze, Silver and Gold tiers.
-//   Footy Tactics    Every round earns XP for its stars, and counts towards two tactics badges.
+//   Badges           26 badges, most with Bronze, Silver and Gold tiers.
+//   Footy Tactics    Every round earns XP for its stars, plus a bonus for winning on Medium
+//                    or Hard, and counts towards three tactics badges.
 //   Weekly challenge One new challenge every Monday, worth 100 XP.
 //
 // Nothing is ever taken away: no lost streaks, no lost XP, no punishments for rest days.
@@ -69,6 +70,7 @@ export const BADGES = [
   { id: 'challenge', name: 'Challenge champ', desc: 'Weekly challenges completed', icon: 'flag', tiers: [1, 4, 10], metric: (m) => m.challenges },
   { id: 'tactician', name: 'Through the press', desc: 'Footy Tactics rounds won', icon: 'pitch', tiers: [1, 5, 15], metric: (m) => m.tacticsWins },
   { id: 'perfect-plan', name: 'Perfect plan', desc: 'Footy Tactics rounds with 3 stars', icon: 'star', tiers: [1, 5, 15], metric: (m) => m.threeStars },
+  { id: 'pressure-proof', name: 'Pressure proof', desc: 'Footy Tactics rounds won on Hard', icon: 'bolt', tiers: [1, 5, 15], metric: (m) => m.hardWins },
   { id: 'card', name: 'Card upgrade', desc: 'Overall rating on your card', icon: 'card', tiers: [65, 75, 85], tierNames: ['Silver card', 'Gold card', 'Elite card'], colorOffset: 1, metric: (m) => m.overall },
 ];
 
@@ -115,6 +117,7 @@ export function metrics() {
     challenges: s.challenges,
     tacticsWins: tacticsProgress().wins,
     threeStars: tacticsProgress().threeStars || 0,
+    hardWins: tacticsProgress().hardWins || 0,
     overall: overall(),
   };
 }
@@ -316,20 +319,26 @@ export async function logMatch(id, log) {
 
 // ---------- Footy Tactics ----------
 // XP for the stars (and a new best), Vision when he looks before receiving, Focus when he gets through.
-export async function completeTacticsRound({ scenarioId, stars, won, looked, receptions }) {
+export const TACTICS_WIN_BONUS = { easy: 0, medium: 10, hard: 20 };
+
+export async function completeTacticsRound({ scenarioId, difficulty = 'medium', stars, won, looked, receptions }) {
   const t = tacticsProgress();
   const levelBefore = playerLevel().level;
   const tierBefore = cardTier();
-  const before = t.best[scenarioId] || 0;
+  const levels = t.levels[scenarioId] || (t.levels[scenarioId] = {});
+  const before = levels[difficulty] || 0;
   t.rounds += 1;
   if (won) t.wins += 1;
+  if (won && difficulty === 'hard') t.hardWins = (t.hardWins || 0) + 1;
   if (stars === 3) t.threeStars = (t.threeStars || 0) + 1;
-  t.best[scenarioId] = Math.max(before, stars);
+  levels[difficulty] = Math.max(before, stars);
+  t.best[scenarioId] = Math.max(t.best[scenarioId] || 0, stars);
   t.looked += looked;
   t.receptions += receptions;
   if (receptions) bumpRating('vision', 0.4 * (looked / receptions));
   if (won) bumpRating('focus', 0.2);
-  const roundXp = 10 + stars * 10 + (stars > before ? 10 : 0);
+  const bonus = won ? (TACTICS_WIN_BONUS[difficulty] || 0) : 0;
+  const roundXp = 10 + stars * 10 + bonus + (stars > before ? 10 : 0);
   state.progress.xp += roundXp;
   const badges = evaluateBadges();
   state.progress.xp += badges.length * BADGE_XP;
@@ -337,6 +346,7 @@ export async function completeTacticsRound({ scenarioId, stars, won, looked, rec
   const levelAfter = playerLevel().level;
   return {
     xp: roundXp + badges.length * BADGE_XP,
+    bonus,
     badges,
     newBest: stars > before,
     levelUp: levelAfter > levelBefore ? levelAfter : null,
