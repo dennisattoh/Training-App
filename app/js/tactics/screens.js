@@ -383,7 +383,7 @@ export function startTactics(id, { onExit }) {
     if (phase === 'anim') return `${coachHtml()}<p class="ft-prompt muted">${esc(caption || '')}</p>`;
     if (phase === 'move') {
       const mustLook = fogOn() && r.looks === 0;
-      const arrowsNote = hints() ? ` <span class="muted">The arrows show where everyone ${mustLook ? 'you can see ' : ''}will go if you run there.</span>` : '';
+      const arrowsNote = hints() ? ` <span class="muted">The arrows show where everyone ${mustLook ? 'you can see ' : ''}will go while ${esc(label(r.carrier))} gets ready to pass. Drag yourself and watch them change.</span>` : '';
       return `${coachHtml()}<p class="ft-prompt"><b>Your move.</b> ${esc(label(r.carrier))} has the ball. ${mustLook ? '<b>Look over your shoulder first:</b> players behind you are hidden. Then drag' : 'Drag'} yourself to a spot in the circle, or stay put, and tap <b>why</b>:${arrowsNote}</p>
         ${fogOn() ? `<div class="ft-actions">${lookBtn()}</div>` : ''}
         ${swapPartner() ? `<button class="ft-swapbtn${swapOn ? ' on' : ''}" id="swap" aria-pressed="${swapOn}"><b>⇄ Swap with ${esc(String(swapPartner().num))}</b><small>${swapOn ? 'On: he fills the spot you leave' : 'Tap to call it: he fills the spot you leave'}</small></button>` : ''}
