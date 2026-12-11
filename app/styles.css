@@ -331,6 +331,32 @@ textarea { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12
 .ft-player.pick .ft-ring { stroke: #F5B700; stroke-width: 0.45; animation: ft-pulse 1s ease-in-out infinite; }
 .ft-player.dim { opacity: 0.45; }
 @keyframes ft-pulse { 50% { stroke-opacity: 0.25; } }
+/* Footy Tactics coaching: marks out of 10, the three ideas behind a move, the coach's view */
+.ft-mark { flex: none; width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-family: var(--display); font-weight: 800; font-size: 19px; color: #fff; background: var(--green); }
+.ft-mark.big { width: 46px; height: 46px; font-size: 25px; }
+.ft-mark.good { background: #2F855A; }
+.ft-mark.safe { background: #6B7A70; }
+.ft-mark.risky { background: var(--orange); }
+.ft-mark.lost { background: var(--red); }
+.ft-coach .grow { flex: 1; min-width: 0; }
+.ft-showme { flex: none; align-self: center; border: 2px solid var(--green); background: #fff; color: var(--green-dark); border-radius: 999px; font: inherit; font-weight: 800; font-size: 14px; padding: 6px 12px; min-height: 38px; cursor: pointer; }
+.ft-intents { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ft-intents button { min-height: 70px; border-radius: 16px; border: none; color: #fff; font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; padding: 6px; -webkit-tap-highlight-color: transparent; }
+.ft-intents button b { font-family: var(--display); font-weight: 800; font-size: 18px; line-height: 1.1; }
+.ft-intents button small { font-weight: 600; font-size: 12.5px; opacity: 0.92; line-height: 1.2; }
+.ft-intents button:active { transform: scale(0.97); }
+.ft-intents [data-intent="show"] { background: var(--green); }
+.ft-intents [data-intent="space"] { background: #2563EB; }
+.ft-intents [data-intent="next"] { background: var(--orange); }
+.ft-movenote { font-size: 13.5px; margin-top: -2px; }
+.ft-coachhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.ft-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.ft-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-left: 4px; }
+.ft-rating { display: inline-flex; align-items: center; gap: 10px; margin: 2px auto 4px; padding: 6px 14px 6px 6px; border-radius: 999px; background: #fff; border: 2px solid var(--line); }
+.ft-rating b { width: 54px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--display); font-size: 26px; color: #fff; background: var(--green); }
+.ft-rating.mid b { background: #C98A00; }
+.ft-rating.lo b { background: var(--orange); }
+.ft-rating span { font-weight: 800; color: var(--green-dark); }
 /* Footy Tactics difficulty: the picker before kick-off and the stars for each level */
 .ft-level { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .ft-level button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 58px; padding: 8px 4px; border-radius: 14px; border: 2px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
@@ -351,6 +377,10 @@ textarea { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12
   .ft-panel { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); gap: 8px; }
   .ft-prompt { font-size: 15px; }
   .ft-level button { min-height: 50px; font-size: 15px; padding: 6px 4px; }
+  .ft-intents button { min-height: 62px; }
+  .ft-intents button b { font-size: 16.5px; }
+  .ft-intents button small { font-size: 11.5px; }
+  .ft-mark.big { width: 40px; height: 40px; font-size: 22px; }
   .ft-level-note { font-size: 13.5px; }
   .ft-coach { font-size: 14px; padding: 8px 10px; }
   .ft-grade { font-size: 14px; }

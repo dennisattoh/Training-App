@@ -321,7 +321,7 @@ export async function logMatch(id, log) {
 // XP for the stars (and a new best), Vision when he looks before receiving, Focus when he gets through.
 export const TACTICS_WIN_BONUS = { easy: 0, medium: 10, hard: 20 };
 
-export async function completeTacticsRound({ scenarioId, difficulty = 'medium', stars, won, looked, receptions }) {
+export async function completeTacticsRound({ scenarioId, difficulty = 'medium', stars, won, looked, receptions, rating = null }) {
   const t = tacticsProgress();
   const levelBefore = playerLevel().level;
   const tierBefore = cardTier();
@@ -333,6 +333,9 @@ export async function completeTacticsRound({ scenarioId, difficulty = 'medium', 
   if (stars === 3) t.threeStars = (t.threeStars || 0) + 1;
   levels[difficulty] = Math.max(before, stars);
   t.best[scenarioId] = Math.max(t.best[scenarioId] || 0, stars);
+  const ratingBefore = t.bestRating[scenarioId] || 0;
+  const newBestRating = rating != null && rating > ratingBefore && t.rounds > 1;
+  if (rating != null && rating > ratingBefore) t.bestRating[scenarioId] = rating;
   t.looked += looked;
   t.receptions += receptions;
   if (receptions) bumpRating('vision', 0.4 * (looked / receptions));
@@ -347,6 +350,7 @@ export async function completeTacticsRound({ scenarioId, difficulty = 'medium', 
   return {
     xp: roundXp + badges.length * BADGE_XP,
     bonus,
+    newBestRating,
     badges,
     newBest: stars > before,
     levelUp: levelAfter > levelBefore ? levelAfter : null,
