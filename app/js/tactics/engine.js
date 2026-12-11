@@ -1,0 +1,877 @@
+// Footy Tactics engine: plain game logic, no screen code. It knows where everyone stands,
+// who reaches the ball first, how both teams move after each action, and how good each
+// decision was compared with the other options. Distances are metres, times seconds.
+
+export const PITCH = { L: 73, W: 46 };
+export const SPEED = { ground: 11, loft: 9.5, defender: 5.2, mate: 5.0, me: 5.5, dribble: 4.2 };
+export const RUN_RADIUS = 9;
+export const CARRY_RADIUS = 6;
+export const MAX_GROUND = 38;
+export const MAX_LOFT = 25;
+export const MIN_LOFT = 12;
+export const MAX_BOUNCE = 25;
+const REACH = 1.0; // a player can stretch this far for the ball
+const REACT = 0.25; // reaction time before a player sets off
+const AIR = 2.2; // a defender this close to where a lofted ball lands wins it in the air
+const THROUGH_SPACE = 1.5; // space a receiver facing forward needs when the ball arrives to count as through
+const TURN_SPACE = 5; // space a receiver with his back to goal needs to turn and count as through
+const SETTLE = 0.5; // time to control a pass
+const TOUCH = 0.6; // time for the first touch: turning or shielding
+const BLIND = (110 * Math.PI) / 180;
+const FRONT = (100 * Math.PI) / 180;
+const MID = { x: PITCH.L / 2, y: PITCH.W / 2 };
+const GOAL_AWAY = { x: PITCH.L, y: PITCH.W / 2 };
+
+// ---------- small geometry helpers ----------
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const pos = (p) => ({ x: p.x, y: p.y });
+function unit(from, to) {
+  const dx = to.x - from.x; const dy = to.y - from.y;
+  const l = Math.hypot(dx, dy) || 1;
+  return { x: dx / l, y: dy / l };
+}
+const along = (p, u, k) => ({ x: p.x + u.x * k, y: p.y + u.y * k });
+const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+function clampPitch(p, m = 0.8) {
+  return { x: Math.min(PITCH.L - m, Math.max(m, p.x)), y: Math.min(PITCH.W - m, Math.max(m, p.y)) };
+}
+function moveToward(p, target, maxDist) {
+  const d = dist(p, target);
+  if (d <= maxDist) return pos(target);
+  return along(p, unit(p, target), maxDist);
+}
+const angleOf = (from, to) => Math.atan2(to.y - from.y, to.x - from.x);
+function angleDiff(a, b) {
+  let d = Math.abs(a - b) % (2 * Math.PI);
+  if (d > Math.PI) d = 2 * Math.PI - d;
+  return d;
+}
+function segDist(p, a, b) {
+  const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+  if (!l2) return { d: dist(p, a), t: 0 };
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2));
+  return { d: dist(p, lerp(a, b, t)), t };
+}
+
+const homeList = (r) => Object.values(r.players).filter((p) => p.team === 'home');
+const awayList = (r) => Object.values(r.players).filter((p) => p.team === 'away');
+export function nearestAway(r, point, { field = false } = {}) {
+  let best = null; let d = Infinity;
+  awayList(r).forEach((a) => {
+    if (field && a.role === 'gk') return;
+    const x = dist(a, point);
+    if (x < d) { d = x; best = a; }
+  });
+  return { p: best, d };
+}
+function nearestOf(r, ids, point) {
+  let best = null; let d = Infinity;
+  ids.forEach((id) => { const p = r.players[id]; const x = dist(p, point); if (x < d) { d = x; best = p; } });
+  return best;
+}
+
+// ---------- round set-up ----------
+function homeNumbers(scenario, myNumber) {
+  const nums = {};
+  const mine = Number(myNumber) || null;
+  scenario.players.filter((p) => p.team === 'home').forEach((p) => { nums[p.id] = p.num; });
+  if (mine) {
+    const old = nums[scenario.me];
+    const clash = Object.keys(nums).find((id) => id !== scenario.me && nums[id] === mine);
+    if (clash) nums[clash] = old;
+    nums[scenario.me] = mine;
+  }
+  return nums;
+}
+
+export function createRound(scenario, { myNumber } = {}) {
+  const players = {};
+  const nums = homeNumbers(scenario, myNumber);
+  scenario.players.forEach((p) => {
+    players[p.id] = {
+      id: p.id, team: p.team, role: p.role, line: p.line || null, label: p.label, behave: p.behave,
+      num: p.team === 'home' ? nums[p.id] : p.num, x: p.start.x, y: p.start.y,
+    };
+  });
+  const first = scenario.leadIn.find((s) => s.type === 'pass');
+  const r = {
+    scenarioId: scenario.id, me: scenario.me, passLimit: scenario.passLimit, turnLimit: scenario.turnLimit,
+    players, carrier: first ? first.from : scenario.me, ball: null,
+    passes: 0, turns: 0, status: 'playing', outcome: null,
+    facing: 0, closed: false, looks: 0, pending: null, firstLine: false,
+    lastSeen: {}, stats: { receptions: 0, looked: 0, looks: 0 }, history: [],
+  };
+  r.ball = pos(players[r.carrier]);
+  faceBall(r);
+  return r;
+}
+
+export function cloneRound(r, { keepHistory = false } = {}) {
+  const copy = JSON.parse(JSON.stringify(Object.assign({}, r, { history: [] })));
+  if (keepHistory) copy.history = r.history;
+  return copy;
+}
+
+export function snapshot(r) {
+  const positions = {};
+  Object.values(r.players).forEach((p) => { positions[p.id] = pos(p); });
+  return { positions, ball: pos(r.ball), carrier: r.carrier, facing: r.facing, closed: r.closed };
+}
+
+function frame(r, dur, extra = {}) {
+  return Object.assign({ dur, positions: snapshot(r).positions, ball: pos(r.ball), carrier: r.carrier }, extra);
+}
+
+function faceBall(r) {
+  if (r.carrier !== r.me) r.facing = angleOf(r.players[r.me], r.ball);
+}
+
+// ---------- the lead-in ----------
+export function runLeadIn(r, scenario) {
+  const frames = [];
+  scenario.leadIn.forEach((s) => {
+    if (s.type === 'pressUp') {
+      scenario.players.filter((p) => p.press).forEach((p) => { Object.assign(r.players[p.id], p.press); });
+      frames.push(frame(r, s.dur));
+    } else if (s.type === 'pass') {
+      r.carrier = s.from;
+      r.ball = pos(r.players[s.from]);
+      frames.push(...doPass(r, s.to, false, { leadIn: true }).frames);
+    }
+  });
+  r.passes = 0;
+  r.turns = 0;
+  faceBall(r);
+  updateSeen(r);
+  return frames;
+}
+
+// ---------- who reaches the ball first ----------
+// The ball travels at a set speed. The receiver comes to meet it; any opponent who can reach
+// a point on its path before the ball (and before the receiver) cuts it out.
+export function resolvePass(r, start, toId, lofted) {
+  const B = r.players[toId];
+  const D = Math.max(0.5, dist(start, B));
+  const v = lofted ? SPEED.loft : SPEED.ground;
+  const hang = lofted ? 0.35 : 0;
+  const u = unit(start, B);
+  const at = (s) => along(start, u, s);
+  const tBall = (s) => s / v + hang * (s / D);
+  const samples = [];
+  for (let s = 0.5; s < D; s += 0.4) samples.push(s);
+  samples.push(D);
+  let sRec = D;
+  for (const s of samples) {
+    const tr = Math.max(0, dist(at(s), B) - REACH) / SPEED.mate + 0.1;
+    if (tr <= tBall(s)) { sRec = s; break; }
+  }
+  if (lofted) sRec = Math.max(sRec, D - 2.5);
+  const defenders = awayList(r);
+  if (lofted) {
+    const land = at(sRec);
+    const duel = defenders.filter((a) => dist(a, land) < AIR).sort((a, b) => dist(a, land) - dist(b, land))[0];
+    if (duel) return { ok: false, margin: -0.01, by: duel.id, at: land, tAt: tBall(sRec), rec: land, travel: tBall(sRec), D, lofted, air: true };
+  }
+  let margin = Infinity; let tight = null;
+  for (const s of samples) {
+    if (s > sRec + 1e-9) break;
+    if (lofted && s > 2 && s < D - 2.5) continue;
+    const p = at(s);
+    const tb = tBall(s);
+    for (const a of defenders) {
+      const dd = dist(a, p);
+      const td = dd <= REACH ? 0 : REACT + (dd - REACH) / SPEED.defender;
+      const m = td - tb;
+      if (m < 0) {
+        return { ok: false, margin: m, by: a.id, at: p, tAt: tb, rec: at(sRec), travel: tBall(sRec), D, lofted };
+      }
+      if (m < margin) { margin = m; tight = a.id; }
+    }
+  }
+  return { ok: true, margin, by: tight, at: null, tAt: 0, rec: at(sRec), travel: tBall(sRec), D, lofted };
+}
+
+// ---------- how players move ----------
+function awayTarget(r, p, ctx) {
+  const P = r.players;
+  const ball = ctx.ball;
+  const carrier = ctx.carrierId ? P[ctx.carrierId] : null;
+  const homeHasIt = carrier && carrier.team === 'home';
+  const b = p.behave;
+  let t;
+  if (b.type === 'keeper') {
+    t = { x: PITCH.L - 3, y: MID.y + (ball.y - MID.y) * 0.25 };
+  } else if (b.type === 'lead') {
+    const piv = nearestOf(r, b.shadow, ball);
+    const backLine = homeHasIt && ['gk', 'cb', 'wcb'].includes(carrier.role);
+    if (backLine && dist(p, ball) < 22) t = along(ball, unit(ball, piv), 1.6);
+    else t = lerp(ball, piv, 0.6);
+  } else if (b.type === 'jump') {
+    const watch = P[b.watch]; const wide = P[b.wide];
+    if (homeHasIt && carrier.id === b.watch) {
+      const piv = nearestOf(r, ['h-lcm', 'h-rcm'].filter((id) => P[id]), watch) || { x: watch.x + 5, y: MID.y };
+      t = along(ball, unit(ball, piv), 1.6);
+    } else if (homeHasIt && carrier.id === b.wide) {
+      t = along(ball, unit(ball, { x: ball.x + 4, y: MID.y }), 1.4);
+    } else {
+      const m = lerp(watch, wide, b.hold);
+      t = { x: m.x + 2.5, y: m.y };
+    }
+  } else if (b.type === 'mark') {
+    const m = P[b.mark];
+    if (homeHasIt && carrier.id === b.mark) {
+      t = along(m, unit(m, GOAL_AWAY), 1.0);
+    } else {
+      const g = unit(m, GOAL_AWAY); const bl = unit(m, ball);
+      const dir = unit({ x: 0, y: 0 }, { x: 0.75 * g.x + 0.25 * bl.x, y: 0.75 * g.y + 0.25 * bl.y });
+      t = along(m, dir, b.tight);
+      if (t.x < b.minX) t = { x: b.minX, y: t.y };
+    }
+  } else {
+    t = pos(p);
+  }
+  if (ctx.backward && b.type !== 'keeper') t = { x: t.x - 2, y: t.y };
+  return clampPitch(t);
+}
+
+function laneOpen(r, from, to) {
+  const d = dist(from, to);
+  return awayList(r).every((a) => {
+    const s = segDist(a, from, to);
+    if (s.t <= 0.02) return true;
+    return s.d > 1.6 + s.t * d * 0.12;
+  });
+}
+
+function getOpen(r, p, t, ballPos) {
+  let best = t; let bestScore = -Infinity;
+  [-2, 0, 2].forEach((dx) => [-3, -1.5, 0, 1.5, 3].forEach((dy) => {
+    const c = clampPitch({ x: t.x + dx, y: t.y + dy }, 1.5);
+    let score = laneOpen(r, ballPos, c) ? 2 : 0;
+    score += Math.min(nearestAway(r, c).d, 6) / 6;
+    score -= dist(c, t) * 0.08;
+    homeList(r).forEach((h) => { if (h.id !== p.id && dist(h, c) < 5) score -= 0.5; });
+    if (score > bestScore) { bestScore = score; best = c; }
+  }));
+  return best;
+}
+
+function homeTarget(r, p, ctx) {
+  const b = p.behave;
+  const ball = ctx.ball;
+  if (b.type === 'keeper') return { x: 2.5, y: MID.y + (ball.y - MID.y) * 0.3 };
+  let base = { x: b.base.x, y: b.base.y };
+  if (b.short && ball.x < 22) base = { x: b.short.x, y: b.short.y };
+  if (b.type === 'pivot') {
+    const me = r.players[r.me];
+    if (me.x < b.base.x - 3) base = { x: b.base.x + 7, y: (b.base.y + MID.y) / 2 };
+    else if (me.x > b.base.x + 7) base = { x: b.base.x - 2, y: b.base.y };
+  }
+  const t = clampPitch({
+    x: base.x + Math.max(0, ball.x - 10) * (b.push || 0.4),
+    y: base.y + (ball.y - MID.y) * (b.slide || 0.2),
+  }, 1.5);
+  const carrier = ctx.carrierId ? r.players[ctx.carrierId] : null;
+  if (!carrier || carrier.team !== 'home') return t;
+  return getOpen(r, p, t, ball);
+}
+
+// Moves everyone (except Antonio and the ball carrier) towards where they want to be, for T seconds.
+function react(r, ctx, T, delay = REACT) {
+  const P = r.players;
+  const targets = {};
+  Object.values(P).forEach((p) => {
+    if (p.team === 'away') targets[p.id] = awayTarget(r, p, ctx);
+    else if (p.id !== r.me && p.id !== ctx.carrierId) targets[p.id] = homeTarget(r, p, ctx);
+  });
+  // Someone always goes to the ball.
+  const carrier = ctx.carrierId ? P[ctx.carrierId] : null;
+  if (carrier && carrier.team === 'home') {
+    const pressing = awayList(r).some((a) => dist(targets[a.id], ctx.ball) < 2.2);
+    if (!pressing) {
+      const near = nearestAway(r, ctx.ball, { field: true });
+      if (near.p && near.d < 9) targets[near.p.id] = along(ctx.ball, unit(ctx.ball, near.p), 1.3);
+    }
+  }
+  Object.entries(targets).forEach(([id, t]) => {
+    const p = P[id];
+    const speed = p.team === 'away' ? SPEED.defender : SPEED.mate;
+    const go = Math.max(0, T - delay) * speed;
+    const n = moveToward(p, clampPitch(t), go);
+    p.x = n.x; p.y = n.y;
+  });
+  separate(r);
+}
+
+// Keeps players from standing on top of each other.
+function separate(r) {
+  const list = Object.values(r.players);
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      const a = list[i]; const b = list[j];
+      const d = dist(a, b);
+      if (d < 0.9) {
+        const mover = (b.id === r.me || b.id === r.carrier) ? a : b;
+        const other = mover === a ? b : a;
+        const u = d > 0.01 ? unit(other, mover) : { x: 0, y: 1 };
+        const n = clampPitch(along(other, u, 0.95));
+        mover.x = n.x; mover.y = n.y;
+      }
+    }
+  }
+}
+
+// ---------- seeing: the blind side ----------
+export function fogActive(r) {
+  return r.status === 'playing' && (!!r.pending || r.carrier === r.me);
+}
+export function inBlindSide(r, point) {
+  const me = r.players[r.me];
+  if (dist(me, point) < 0.5) return false;
+  return angleDiff(angleOf(me, point), r.facing) > BLIND;
+}
+export function isHidden(r, id) {
+  if (!fogActive(r) || r.looks > 0 || id === r.me) return false;
+  if (r.pending && id === r.pending.from) return false;
+  return inBlindSide(r, r.players[id]);
+}
+export function updateSeen(r) {
+  Object.values(r.players).forEach((p) => { if (!isHidden(r, p.id)) r.lastSeen[p.id] = pos(p); });
+}
+export function look(r) {
+  if (!fogActive(r) || r.looks >= 2) return false;
+  r.looks += 1;
+  r.stats.looks += 1;
+  updateSeen(r);
+  return true;
+}
+
+// ---------- end of a round ----------
+export function midfieldLine(r) {
+  const mids = awayList(r).filter((a) => a.line === 'mid');
+  return mids.length ? Math.max(...mids.map((a) => a.x)) : MID.x;
+}
+function isThrough(r, id) {
+  const p = r.players[id];
+  if (!p || p.team !== 'home' || p.role === 'gk') return false;
+  if (p.x <= midfieldLine(r) + 0.5) return false;
+  if (id === r.me) return !r.closed && nearestAway(r, p).d >= 1.6;
+  const space = r.arrival == null ? nearestAway(r, p).d : r.arrival;
+  // A forward pass is received with your back to goal: you need room to turn. A pass from the
+  // side or from in front (a lay-off) is received facing forward: the third man.
+  return space >= (r.facingForward ? THROUGH_SPACE : TURN_SPACE);
+}
+function noteFirstLine(r) {
+  const st = awayList(r).find((a) => a.line === 'front');
+  const c = r.players[r.carrier];
+  if (st && c && c.team === 'home' && c.x > st.x + 0.5) r.firstLine = true;
+}
+function finish(r, won, reason, extra = {}) {
+  r.status = won ? 'won' : 'lost';
+  r.outcome = Object.assign({ won, reason }, extra);
+}
+// After the ball arrives somewhere safe: through, crowded out, or out of passes?
+function settle(r, id, opts) {
+  noteFirstLine(r);
+  const p = r.players[id];
+  if (id !== r.me) {
+    const close = awayList(r).filter((a) => dist(a, p) < 2.0);
+    if (close.length >= 2) {
+      const by = close.sort((a, b) => dist(a, p) - dist(b, p))[0];
+      r.ball = along(p, unit(p, by), 0.8);
+      r.carrier = by.id;
+      finish(r, false, 'swarmed', { who: id, by: by.id });
+      return;
+    }
+  }
+  if (isThrough(r, id)) { finish(r, true, 'through', { who: id }); return; }
+  if (!opts.sim && r.passes >= r.passLimit) finish(r, false, 'passes');
+}
+
+// ---------- actions ----------
+export function canPass(r, toId, lofted) {
+  if (r.status !== 'playing' || r.pending) return false;
+  const c = r.players[r.carrier];
+  const t = r.players[toId];
+  if (!c || !t || c.team !== 'home' || t.team !== 'home' || toId === r.carrier) return false;
+  const d = dist(r.ball, t);
+  if (lofted ? (d < MIN_LOFT || d > MAX_LOFT) : d > MAX_GROUND) return false;
+  if (lofted && nearestAway(r, r.ball).d < 2.5) return false; // no time to lift it under pressure
+  if (r.carrier === r.me && r.closed && angleDiff(angleOf(c, t), r.facing) > FRONT) return false;
+  return true;
+}
+
+function doPass(r, toId, lofted, opts = {}) {
+  const fromId = r.carrier;
+  const start = pos(r.ball);
+  const res = resolvePass(r, start, toId, lofted);
+  const before = snapshot(r);
+  const backward = res.rec.x < start.x - 3 || r.players[toId].role === 'gk';
+  if (!opts.leadIn) { r.passes += 1; r.turns += 1; }
+  if (r.carrier === r.me) { r.looks = 0; r.closed = false; }
+  if (!res.ok) {
+    react(r, { ball: res.at, carrierId: null, backward }, res.tAt);
+    const by = r.players[res.by];
+    by.x = res.at.x; by.y = res.at.y;
+    r.ball = pos(res.at);
+    r.carrier = res.by;
+    finish(r, false, 'intercepted', { by: res.by, from: fromId, to: toId });
+    return { res, frames: [frame(r, Math.max(0.35, res.tAt))] };
+  }
+  const recv = r.players[toId];
+  recv.x = res.rec.x; recv.y = res.rec.y;
+  r.ball = pos(res.rec);
+  r.carrier = toId;
+  react(r, { ball: res.rec, carrierId: toId, backward }, res.travel);
+  r.arrival = nearestAway(r, recv).d;
+  r.facingForward = res.rec.x - start.x <= 3;
+  if (toId === r.me && !opts.leadIn) {
+    // The ball is on its way to Antonio: halfway, he can look, then chooses his first touch.
+    r.pending = { from: fromId, passer: start };
+    r.looks = 0;
+    r.facing = angleOf(r.players[r.me], start);
+    const after = snapshot(r);
+    const half = {};
+    Object.keys(after.positions).forEach((id) => { half[id] = lerp(before.positions[id], after.positions[id], 0.5); });
+    const frames = [
+      { dur: res.travel / 2, positions: half, ball: lerp(start, res.rec, 0.5), carrier: toId, pause: 'incoming' },
+      frame(r, res.travel / 2),
+    ];
+    return { res, frames };
+  }
+  react(r, { ball: res.rec, carrierId: toId, backward }, SETTLE, 0);
+  faceBall(r);
+  settle(r, toId, opts);
+  return { res, frames: [frame(r, res.travel + SETTLE * 0.5)] };
+}
+
+export function pass(r, toId, lofted = false) {
+  if (!canPass(r, toId, lofted)) return null;
+  const out = doPass(r, toId, lofted);
+  updateSeen(r);
+  return out;
+}
+
+export function bounceTargets(r) {
+  if (!r.pending) return [];
+  const me = r.players[r.me];
+  return homeList(r).filter((p) => p.id !== r.me && dist(me, p) <= MAX_BOUNCE
+    && angleDiff(angleOf(me, p), r.facing) <= FRONT).map((p) => p.id);
+}
+
+export function firstTouch(r, choice, bounceTo) {
+  if (!r.pending) return null;
+  const me = r.players[r.me];
+  const passer = r.pending.passer;
+  r.stats.receptions += 1;
+  if (r.looks > 0) r.stats.looked += 1;
+  r.pending = null;
+  if (choice === 'bounce') {
+    if (!bounceTo) return null;
+    const out = doPass(r, bounceTo, false, { firstTime: true });
+    updateSeen(r);
+    return out;
+  }
+  react(r, { ball: pos(me), carrierId: r.me, backward: false }, TOUCH, 0);
+  const near = nearestAway(r, me);
+  if (choice === 'open') {
+    if (near.d < 1.6) {
+      r.ball = along(me, unit(me, near.p), 0.8);
+      r.carrier = near.p.id;
+      finish(r, false, 'tackled', { by: near.p.id });
+    } else {
+      r.facing = angleOf(me, { x: me.x + 10, y: me.y + (MID.y - me.y) * 0.2 });
+      r.closed = false;
+      settle(r, r.me, {});
+    }
+  } else {
+    const close = awayList(r).filter((a) => dist(a, me) < 2.2);
+    if (close.length >= 2) {
+      r.ball = along(me, unit(me, near.p), 0.8);
+      r.carrier = near.p.id;
+      finish(r, false, 'swarmed', { who: r.me, by: near.p.id });
+    } else {
+      r.facing = angleOf(me, passer);
+      r.closed = true;
+      noteFirstLine(r);
+      if (r.passes >= r.passLimit) finish(r, false, 'passes');
+    }
+  }
+  updateSeen(r);
+  return { frames: [frame(r, TOUCH)] };
+}
+
+export function canCarry(r) {
+  if (r.status !== 'playing' || r.pending) return false;
+  const c = r.players[r.carrier];
+  if (!c || c.team !== 'home') return false;
+  if (r.carrier === r.me && r.closed && nearestAway(r, c).d < 2.5) return false;
+  return true;
+}
+
+export function carry(r, target) {
+  if (!canCarry(r)) return null;
+  const c = r.players[r.carrier];
+  const from = pos(c);
+  let to = clampPitch(target, 1);
+  if (dist(from, to) > CARRY_RADIUS) to = along(from, unit(from, to), CARRY_RADIUS);
+  const D = dist(from, to);
+  const u = unit(from, to);
+  r.turns += 1;
+  for (let s = 0.5; s <= D + 1e-9; s += 0.4) {
+    const p = along(from, u, s);
+    const tc = s / SPEED.dribble;
+    const a = nearestAway(r, p);
+    const td = a.d <= REACH ? 0 : REACT + (a.d - REACH) / SPEED.defender;
+    if (td < tc - 0.05) {
+      react(r, { ball: p, carrierId: null, backward: false }, tc);
+      c.x = p.x; c.y = p.y;
+      r.ball = pos(p); r.carrier = a.p.id;
+      finish(r, false, 'tackled', { by: a.p.id, who: c.id });
+      updateSeen(r);
+      return { frames: [frame(r, Math.max(0.4, tc))] };
+    }
+  }
+  c.x = to.x; c.y = to.y;
+  r.ball = pos(to);
+  const T = D / SPEED.dribble + 0.2;
+  react(r, { ball: to, carrierId: r.carrier, backward: false }, T);
+  if (r.carrier === r.me) { r.facing = D > 0.5 ? angleOf(from, to) : r.facing; r.closed = false; }
+  r.arrival = nearestAway(r, c).d;
+  r.facingForward = to.x >= from.x - 0.5;
+  settle(r, r.carrier, {});
+  if (r.status === 'playing' && r.turns >= r.turnLimit) finish(r, false, 'time');
+  updateSeen(r);
+  return { frames: [frame(r, Math.max(0.5, T))] };
+}
+
+export function hold(r) {
+  if (r.status !== 'playing' || r.pending) return null;
+  const c = r.players[r.carrier];
+  r.turns += 1;
+  react(r, { ball: pos(c), carrierId: r.carrier, backward: false }, 1.0);
+  r.arrival = nearestAway(r, c).d;
+  r.facingForward = false;
+  settle(r, r.carrier, { sim: true });
+  if (r.status === 'playing' && r.turns >= r.turnLimit) finish(r, false, 'time');
+  updateSeen(r);
+  return { frames: [frame(r, 1.0)] };
+}
+
+export function clampRun(r, target) {
+  const me = r.players[r.me];
+  let to = clampPitch(target, 1);
+  if (dist(me, to) > RUN_RADIUS) to = along(me, unit(me, to), RUN_RADIUS);
+  return to;
+}
+
+export function moveMe(r, target) {
+  if (r.status !== 'playing' || r.pending || r.carrier === r.me) return null;
+  const me = r.players[r.me];
+  const to = clampRun(r, target);
+  const d = dist(me, to);
+  const T = d / SPEED.me + 0.1;
+  me.x = to.x; me.y = to.y;
+  react(r, { ball: pos(r.ball), carrierId: r.carrier, backward: false }, T + 0.15);
+  faceBall(r);
+  updateSeen(r);
+  return { frames: [frame(r, Math.max(0.45, T))] };
+}
+
+// ---------- judging decisions ----------
+const LABEL_LIMIT = 0.2;
+
+function scoreAfterPass(before, after, res, toId) {
+  const lostIt = after.status === 'lost' && after.outcome && after.outcome.reason !== 'passes';
+  if (!res.ok || lostIt) return { value: -2, ok: false, margin: res.margin, by: res.by || (after.outcome && after.outcome.by) };
+  const from = before.ball;
+  const rec = res.rec;
+  const prog = (rec.x - from.x) / 10;
+  const bypass = rec.x > from.x
+    ? awayList(before).filter((a) => a.role !== 'gk' && a.x > from.x + 0.5 && a.x < rec.x - 0.5).length : 0;
+  const pressure = after.arrival != null ? after.arrival : nearestAway(after, after.players[toId]).d;
+  const free = Math.min(pressure, 8) / 8;
+  let value = 1 + 0.6 * prog + 0.25 * bypass * (0.4 + 0.6 * free) + 1.2 * free;
+  if (pressure < THROUGH_SPACE) value -= 0.6;
+  if (res.margin < 0.25) value -= (0.25 - Math.max(0, res.margin)) * 5;
+  const won = after.status === 'won';
+  if (won) value += 3;
+  return { value, ok: true, margin: res.margin, by: res.by, prog, bypass, pressure, won };
+}
+
+// Every pass the carrier could play, each tried out on a copy of the round.
+export function passOptions(r, { deep = true } = {}) {
+  const out = [];
+  homeList(r).forEach((p) => {
+    [false, true].forEach((lofted) => {
+      if (!canPass(r, p.id, lofted)) return;
+      const sim = cloneRound(r);
+      const { res } = doPass(sim, p.id, lofted, { sim: true });
+      const score = scoreAfterPass(r, sim, res, p.id);
+      if (score.ok && p.id === r.me && deep) {
+        const touches = touchOptions(sim);
+        const best = touches.reduce((a, b) => (b.value > a.value ? b : a), touches[0]);
+        if (best.value <= -2) score.value = -1.5;
+        else if (best.choice === 'open') score.value += 0.3;
+        score.won = best.won;
+      }
+      out.push(Object.assign({ kind: 'pass', to: p.id, lofted }, score));
+    });
+  });
+  return out;
+}
+
+// The first-touch choices while the ball is on its way to Antonio.
+export function touchOptions(r) {
+  const out = [];
+  ['open', 'protect'].forEach((choice) => {
+    const sim = cloneRound(r);
+    firstTouch(sim, choice);
+    const lostIt = sim.status === 'lost' && sim.outcome.reason !== 'passes';
+    const n = nearestAway(sim, sim.players[sim.me]).d;
+    let value;
+    if (lostIt) value = -2;
+    else if (choice === 'open') value = 1.4 + (0.8 * Math.min(n, 6)) / 6 + (sim.status === 'won' ? 3 : 0);
+    else value = 0.7;
+    out.push({ kind: 'touch', choice, value, ok: !lostIt, won: sim.status === 'won', risky: choice === 'open' && !lostIt && n < 2.5, by: sim.outcome && sim.outcome.by });
+  });
+  bounceTargets(r).forEach((id) => {
+    const sim = cloneRound(r);
+    const { res } = firstTouch(sim, 'bounce', id);
+    const score = scoreAfterPass(r, sim, res, id);
+    out.push(Object.assign({ kind: 'touch', choice: 'bounce', to: id, risky: score.ok && score.margin < LABEL_LIMIT }, score, { value: score.value + 0.15 }));
+  });
+  return out;
+}
+
+function riskyPass(o) {
+  return o.ok && o.margin < LABEL_LIMIT;
+}
+
+function gradeChoice(options, chosen, isRisky) {
+  if (!chosen.ok) return 'lost';
+  const best = Math.max(...options.map((o) => o.value));
+  if (isRisky(chosen)) return 'risky';
+  if (chosen.value >= best - 0.15) return 'best';
+  if (chosen.value >= best - 0.7) return 'good';
+  return 'safe';
+}
+
+const name = (r, id) => (id === r.me ? 'you' : (r.players[id] ? r.players[id].label : 'a teammate'));
+const nameNum = (r, id) => {
+  const p = r.players[id];
+  if (!p) return 'a teammate';
+  if (id === r.me) return 'you';
+  return `${p.num} (${p.label.replace(/^your /, '')})`;
+};
+
+function reasonFor(r, o) {
+  if (o.won) return 'It gets you through their press.';
+  if (o.kind === 'touch' && o.choice === 'open') return 'You had time to turn and face forward.';
+  if (o.kind === 'touch' && o.choice === 'protect') return 'Shield it and keep the ball.';
+  const p = r.players[o.to];
+  if (p && p.role === 'gk') return 'Your keeper was the free player.';
+  if (o.bypass >= 2) return `It goes past ${o.bypass} of their players.`;
+  if (o.pressure >= 5) return `${name(r, o.to).replace(/^your /, 'Your ')} had space.`;
+  if (o.prog > 0.5) return 'It moves the ball forward safely.';
+  return 'It keeps the ball safe.';
+}
+
+function describe(r, o) {
+  if (o.kind === 'touch') {
+    if (o.choice === 'open') return 'open up across your body';
+    if (o.choice === 'protect') return 'shield it';
+    return `bounce it first time to ${nameNum(r, o.to)}`;
+  }
+  if (o.kind === 'carry') return 'carry it forward';
+  if (o.kind === 'hold') return 'keep it';
+  return `${o.lofted ? 'a lofted pass' : 'a pass'} to ${nameNum(r, o.to)}`;
+}
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// ---------- the turn API used by the screens: act, then record the grade ----------
+function record(r, entry) {
+  r.history.push(entry);
+  return entry;
+}
+
+export function decidePass(r, toId, lofted = false) {
+  const before = cloneRound(r);
+  const options = passOptions(before);
+  const out = pass(r, toId, lofted);
+  if (!out) return null;
+  let chosen = options.find((o) => o.to === toId && o.lofted === lofted);
+  if (!chosen) chosen = { kind: 'pass', to: toId, lofted, value: -2, ok: out.res.ok };
+  if (!out.res.ok) chosen = Object.assign({}, chosen, { ok: false, by: out.res.by });
+  const best = options.reduce((a, b) => (b.value > a.value ? b : a), options[0]);
+  const grade = gradeChoice(options, chosen, riskyPass);
+  const entry = { kind: 'pass', before: snapshot(before), chosen, best, grade, tip: passTip(before, chosen, best, grade) };
+  record(r, entry);
+  return Object.assign({ entry }, out);
+}
+
+function passTip(r, chosen, best, grade) {
+  if (grade === 'lost') {
+    const by = r.players[chosen.by];
+    const better = best && best.ok ? ` Better: ${describe(r, best)}. ${reasonFor(r, best)}` : '';
+    return `Cut out by ${by ? by.label : 'them'}. He was in the passing lane.${better}`;
+  }
+  if (grade === 'best') return `Best pass! ${reasonFor(r, chosen)}`;
+  if (grade === 'risky') {
+    const by = r.players[chosen.by];
+    return `Risky: ${by ? by.label : 'a defender'} nearly got there. Safer: ${describe(r, best)}.`;
+  }
+  return `${grade === 'good' ? 'Good.' : 'Safe.'} Better: ${describe(r, best)}. ${reasonFor(r, best)}`;
+}
+
+export function decideTouch(r, choice, bounceTo) {
+  if (!r.pending) return null;
+  const looked = r.looks > 0;
+  const before = cloneRound(r);
+  const options = touchOptions(before);
+  const out = firstTouch(r, choice, bounceTo);
+  if (!out) return null;
+  let chosen = options.find((o) => o.choice === choice && (choice !== 'bounce' || o.to === bounceTo));
+  if (!chosen) chosen = { kind: 'touch', choice, value: -2, ok: r.status !== 'lost' };
+  if (r.status === 'lost' && r.outcome && r.outcome.reason !== 'passes') chosen = Object.assign({}, chosen, { ok: false });
+  const best = options.reduce((a, b) => (b.value > a.value ? b : a), options[0]);
+  const grade = gradeChoice(options, chosen, (o) => !!o.risky);
+  const entry = { kind: 'touch', before: snapshot(before), chosen, best, grade, looked, tip: touchTip(before, chosen, best, grade, looked) };
+  record(r, entry);
+  return Object.assign({ entry }, out);
+}
+
+function touchTip(r, chosen, best, grade, looked) {
+  const lookBit = looked ? 'Great look! ' : '';
+  const noLook = looked ? '' : ' Look first, so you know how close he is.';
+  if (grade === 'lost') {
+    if (chosen.choice === 'open') return `He was right behind you. When you're closed down fast, bounce it first time.${noLook}`;
+    if (chosen.choice === 'protect') return `Two of them closed you in. ${best.ok ? `Better: ${describe(r, best)}.` : ''}`;
+    return `${lookBit}The bounce pass was cut out. Better: ${describe(r, best)}.`;
+  }
+  if (grade === 'best') {
+    if (chosen.choice === 'bounce') return `${lookBit}Great bounce pass. Closed down fast? Bounce it!`;
+    if (chosen.choice === 'open') return `${lookBit}You had time, so you opened up and faced forward.`;
+    return `${lookBit}Good choice to shield it.`;
+  }
+  if (grade === 'risky') return `${lookBit}You got away with it, but he was close.${noLook} Safer: ${describe(r, best)}.`;
+  if (best.choice === 'open') return `${lookBit}You had time. Open up across your body and play forward.`;
+  return `${lookBit}Better: ${describe(r, best)}. ${reasonFor(r, best)}`;
+}
+
+export function decideCarry(r, target) {
+  const before = cloneRound(r);
+  const options = passOptions(before);
+  const out = carry(r, target);
+  if (!out) return null;
+  const ok = !(r.status === 'lost' && r.outcome && r.outcome.reason === 'tackled');
+  let value = -2;
+  if (ok) {
+    const c = r.players[before.carrier];
+    value = 0.8 + (c.x - before.players[before.carrier].x) / 10 + (r.status === 'won' ? 3 : 0);
+  }
+  const chosen = { kind: 'carry', value, ok, won: r.status === 'won', by: r.outcome && r.outcome.by };
+  const all = options.concat([chosen]);
+  const best = all.reduce((a, b) => (b.value > a.value ? b : a), all[0]);
+  const grade = gradeChoice(all, chosen, () => false);
+  const tip = !ok ? `Tackled on the run. Better: ${describe(before, best)}.`
+    : grade === 'best' ? (chosen.won ? 'You carried it through their press!' : 'Good carry into space.')
+      : `Better: ${describe(before, best)}. ${reasonFor(before, best)}`;
+  return Object.assign({ entry: record(r, { kind: 'carry', before: snapshot(before), chosen, best, grade, tip }) }, out);
+}
+
+export function decideHold(r) {
+  const before = cloneRound(r);
+  const options = passOptions(before);
+  const out = hold(r);
+  if (!out) return null;
+  const ok = r.status !== 'lost' || (r.outcome && r.outcome.reason === 'time');
+  const chosen = { kind: 'hold', value: ok ? 0.2 : -2, ok };
+  const best = options.concat([chosen]).reduce((a, b) => (b.value > a.value ? b : a), chosen);
+  const grade = gradeChoice(options.concat([chosen]), chosen, () => false);
+  const tip = !ok ? 'They crowded you out. Keep the ball moving.'
+    : grade === 'best' ? 'Nothing was on, so you kept it.' : `Keeping it lets them close you down. Better: ${describe(before, best)}.`;
+  return Object.assign({ entry: record(r, { kind: 'hold', before: snapshot(before), chosen, best, grade, tip }) }, out);
+}
+
+// Where should Antonio stand? Each spot he could run to is tried out: after the move, how good
+// is the best pass his team can play (to him or anyone else his run frees up)?
+export function spotValue(r, spot) {
+  const sim = cloneRound(r);
+  moveMe(sim, spot);
+  if (sim.status !== 'playing') return { value: -1, toMe: null };
+  const options = passOptions(sim, { deep: false });
+  const top = options.length ? options.reduce((a, b) => (b.value > a.value ? b : a)) : null;
+  const best = top ? top.value : 0;
+  const toMe = options.find((o) => o.to === sim.me && !o.lofted) || null;
+  const at = sim.players[sim.me];
+  let value = best + (toMe && toMe.ok && at.x >= r.ball.x - 3 ? 0.3 : 0);
+  const partner = homeList(sim).find((p) => p.behave && p.behave.type === 'pivot');
+  if (partner && dist(partner, at) < 6) value -= 0.3;
+  if (at.x < r.ball.x - 3) value -= 0.6;
+  if (at.x < 6) value -= 0.8;
+  return { value, toMe, bestTo: top && top.ok ? top.to : null, at: pos(sim.players[sim.me]) };
+}
+
+export function spotCandidates(r) {
+  const me = r.players[r.me];
+  const spots = [pos(me)];
+  for (let dx = -RUN_RADIUS; dx <= RUN_RADIUS; dx += 2) {
+    for (let dy = -RUN_RADIUS; dy <= RUN_RADIUS; dy += 2) {
+      if (dx * dx + dy * dy > RUN_RADIUS * RUN_RADIUS || (!dx && !dy)) continue;
+      const p = clampPitch({ x: me.x + dx, y: me.y + dy }, 1);
+      if (Object.values(r.players).some((q) => q.id !== r.me && dist(q, p) < 1.2)) continue;
+      spots.push(p);
+    }
+  }
+  return spots;
+}
+
+export function decideMove(r, target) {
+  const before = cloneRound(r);
+  const spot = clampRun(before, target);
+  const candidates = spotCandidates(before).map((p) => Object.assign({ p }, spotValue(before, p)));
+  const mine = spotValue(before, spot);
+  const best = candidates.concat([Object.assign({ p: spot }, mine)]).reduce((a, b) => (b.value > a.value ? b : a));
+  const out = moveMe(r, spot);
+  if (!out) return null;
+  let grade;
+  if (mine.value >= best.value - 0.15) grade = 'best';
+  else if (mine.value >= best.value - 0.6) grade = 'good';
+  else grade = 'ok';
+  let tip;
+  if (grade === 'best') {
+    if (mine.toMe && mine.toMe.ok && mine.toMe.margin >= 0.2) tip = 'Great spot: a clear passing angle to you.';
+    else if (mine.bestTo && mine.bestTo !== before.me) tip = `Great spot: it keeps a pass open to ${nameNum(before, mine.bestTo)}.`;
+    else tip = 'Great spot.';
+  }
+  else if (mine.toMe && !mine.toMe.ok && best.toMe && best.toMe.ok) {
+    const blocker = before.players[mine.toMe.by];
+    tip = `Step out of ${blocker ? blocker.label : 'their'}${blocker ? "'s" : ''} shadow so the ball can reach you. The ghost shows a better spot.`;
+  } else if (best.p.x < spot.x - 3) tip = 'Dropping deeper pulls your marker with you and opens a lane. The ghost shows a better spot.';
+  else tip = 'The ghost shows a better spot to give your team an option.';
+  const entry = record(r, { kind: 'move', before: snapshot(before), chosen: { kind: 'move', p: spot, value: mine.value }, best: { kind: 'move', p: best.p, value: best.value }, grade, tip });
+  return Object.assign({ entry }, out);
+}
+
+// ---------- summary ----------
+export function starsFor(r) {
+  const bad = r.history.some((h) => h.grade === 'risky' || h.grade === 'lost');
+  if (r.status === 'won') return bad ? 2 : 3;
+  return r.firstLine ? 1 : 0;
+}
+
+export function outcomeText(r) {
+  const o = r.outcome || {};
+  const by = o.by && r.players[o.by] ? r.players[o.by].label : 'them';
+  if (o.reason === 'through') return o.who === r.me ? "You're through their press, facing forward!" : `Through their press! ${cap(name(r, o.who))} is free past their midfield.`;
+  if (o.reason === 'intercepted') return `Cut out by ${by}.`;
+  if (o.reason === 'tackled') return o.who && o.who !== r.me ? `${cap(name(r, o.who))} was tackled by ${by}.` : `Tackled by ${by} as you turned.`;
+  if (o.reason === 'swarmed') return `${cap(name(r, o.who))} got crowded out.`;
+  if (o.reason === 'passes') return 'Out of passes. Find the way through quicker next time.';
+  if (o.reason === 'time') return 'Too slow: they got organised.';
+  return '';
+}
+
+export const GRADE_LABELS = { best: 'Best', good: 'Good', safe: 'Safe', ok: 'Could be better', risky: 'Risky', lost: 'Lost it' };

@@ -1,5 +1,5 @@
 // The trophy cabinet: card tier, level rewards to equip, badges, ratings and bests.
-import { state, saveProgress, playerLevel, overall, rating, drillState, currentStage } from './state.js';
+import { state, saveProgress, playerLevel, overall, rating, drillState, currentStage, tacticsProgress } from './state.js';
 import { DRILLS, RATINGS } from './drills.js';
 import {
   BADGES, TIER_COLORS, LEVEL_REWARDS, badgeState, tierName, metrics, cardTier, nextCardTier, unlockedRewards,
@@ -29,6 +29,7 @@ const ICONS = {
   star: '<path d="M0 -10 L2.9 -3.6 L9.5 -3.1 L4.5 1.4 L6 8 L0 4.6 L-6 8 L-4.5 1.4 L-9.5 -3.1 L-2.9 -3.6 Z"/>',
   flag: '<path d="M-7 10 V-10 M-7 -9 H7 L4 -5 L7 -1 H-7"/>',
   card: '<rect x="-7" y="-10" width="14" height="20" rx="2"/><path d="M-3 -5 H3 M-4 4 H4"/>',
+  pitch: '<rect x="-10" y="-7" width="20" height="14" rx="1.5"/><path d="M0 -7 V7"/><circle r="2.6"/>',
 };
 
 // A medal: tier 0, 1, 2 for Bronze, Silver, Gold; -1 when not earned yet.
@@ -123,6 +124,16 @@ export function renderTrophies() {
       <div class="spread"><span>Target square, left foot</span><b>${state.progress.lofted.left} m</b></div>
       <div class="spread"><span>Best session rating</span><b>${state.progress.stats.bestRating ? state.progress.stats.bestRating.toFixed(1) : '-'}</b></div>
     </div>
+    ${(() => {
+      const t = tacticsProgress();
+      if (!t.rounds) return '';
+      return `<div class="card stack" style="gap:8px"><h3>Footy Tactics</h3>
+      <div class="spread"><span>Rounds played</span><b>${t.rounds}</b></div>
+      <div class="spread"><span>Through the press</span><b>${t.wins}</b></div>
+      <div class="spread"><span>3-star rounds</span><b>${t.threeStars || 0}</b></div>
+      ${t.receptions ? `<div class="spread"><span>Looked before receiving</span><b>${Math.round((100 * t.looked) / t.receptions)}%</b></div>` : ''}
+      <a class="btn block" href="#/tactics">Play Footy Tactics</a></div>`;
+    })()}
   </div>`;
 
   view.querySelectorAll('[data-frame]').forEach((b) => b.addEventListener('click', async () => { cos.frame = b.dataset.frame; await saveProgress(); renderTrophies(); }));

@@ -6,12 +6,14 @@
 //                    sets the card: Bronze, Silver (65), Gold (75), Elite (85).
 //   Session rating   Every session gets a score out of 10, like a match rating.
 //                    8.5 or more is Player of the session.
-//   Badges           23 badges, most with Bronze, Silver and Gold tiers.
+//   Badges           25 badges, most with Bronze, Silver and Gold tiers.
+//   Footy Tactics    Every round earns XP for its stars, and counts towards two tactics badges.
 //   Weekly challenge One new challenge every Monday, worth 100 XP.
 //
 // Nothing is ever taken away: no lost streaks, no lost XP, no punishments for rest days.
 import {
   state, saveProgress, finishSession, playerLevel, overall, drillState, streakWeeks, weekCounts, weekKey, dayKey,
+  tacticsProgress,
 } from './state.js';
 import { RATINGS } from './drills.js';
 import { getItem, putItem } from './db.js';
@@ -65,6 +67,8 @@ export const BADGES = [
   { id: 'records', name: 'Record breaker', desc: 'Personal records broken', icon: 'trophy', tiers: [1, 10, 25], metric: (m) => m.records },
   { id: 'pots', name: 'Player of the session', desc: 'Sessions rated 8.5 or more', icon: 'star', tiers: [1, 5, 15], metric: (m) => m.pots },
   { id: 'challenge', name: 'Challenge champ', desc: 'Weekly challenges completed', icon: 'flag', tiers: [1, 4, 10], metric: (m) => m.challenges },
+  { id: 'tactician', name: 'Through the press', desc: 'Footy Tactics rounds won', icon: 'pitch', tiers: [1, 5, 15], metric: (m) => m.tacticsWins },
+  { id: 'perfect-plan', name: 'Perfect plan', desc: 'Footy Tactics rounds with 3 stars', icon: 'star', tiers: [1, 5, 15], metric: (m) => m.threeStars },
   { id: 'card', name: 'Card upgrade', desc: 'Overall rating on your card', icon: 'card', tiers: [65, 75, 85], tierNames: ['Silver card', 'Gold card', 'Elite card'], colorOffset: 1, metric: (m) => m.overall },
 ];
 
@@ -109,6 +113,8 @@ export function metrics() {
     records: s.records,
     pots: s.pots,
     challenges: s.challenges,
+    tacticsWins: tacticsProgress().wins,
+    threeStars: tacticsProgress().threeStars || 0,
     overall: overall(),
   };
 }
@@ -302,6 +308,37 @@ export async function logMatch(id, log) {
   return {
     xp: MATCH_XP + badges.length * BADGE_XP,
     badges,
+    levelUp: levelAfter > levelBefore ? levelAfter : null,
+    rewards: LEVEL_REWARDS.filter((r) => r.level > levelBefore && r.level <= levelAfter),
+    newCard: cardTier().id !== tierBefore.id ? cardTier() : null,
+  };
+}
+
+// ---------- Footy Tactics ----------
+// XP for the stars (and a new best), Vision when he looks before receiving, Focus when he gets through.
+export async function completeTacticsRound({ scenarioId, stars, won, looked, receptions }) {
+  const t = tacticsProgress();
+  const levelBefore = playerLevel().level;
+  const tierBefore = cardTier();
+  const before = t.best[scenarioId] || 0;
+  t.rounds += 1;
+  if (won) t.wins += 1;
+  if (stars === 3) t.threeStars = (t.threeStars || 0) + 1;
+  t.best[scenarioId] = Math.max(before, stars);
+  t.looked += looked;
+  t.receptions += receptions;
+  if (receptions) bumpRating('vision', 0.4 * (looked / receptions));
+  if (won) bumpRating('focus', 0.2);
+  const roundXp = 10 + stars * 10 + (stars > before ? 10 : 0);
+  state.progress.xp += roundXp;
+  const badges = evaluateBadges();
+  state.progress.xp += badges.length * BADGE_XP;
+  await saveProgress();
+  const levelAfter = playerLevel().level;
+  return {
+    xp: roundXp + badges.length * BADGE_XP,
+    badges,
+    newBest: stars > before,
     levelUp: levelAfter > levelBefore ? levelAfter : null,
     rewards: LEVEL_REWARDS.filter((r) => r.level > levelBefore && r.level <= levelAfter),
     newCard: cardTier().id !== tierBefore.id ? cardTier() : null,

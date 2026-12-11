@@ -30,11 +30,22 @@ Cartoon-animated drills, hands-free filming, side-by-side review and a player ca
 - **Session rating** out of 10 for every session; 8.5 or more is Player of the session.
 - **XP levels** that need a little more XP each time, unlocking rewards: card styles, a captain's armband and new boots.
 - **Card tiers** by overall rating: Bronze, Silver (65), Gold (75), Elite (85).
-- **23 badges**, most with Bronze, Silver and Gold tiers, for consistency, skills, matches, reviewing and records.
+- **25 badges**, most with Bronze, Silver and Gold tiers, for consistency, skills, matches, reviewing, records and Footy Tactics.
 - **Weekly challenge** every Monday, worth 100 XP.
 - **Calendar** of sessions and matches. The day before a match becomes a light session.
 - **Match day**: pick one focus before kick-off, then log the match with the car-ride questions, calls and focus scores.
 - Nothing is ever taken away: no lost streaks, XP or ratings.
+
+## Footy Tactics (the Tactics tab in `/app/`)
+
+A turn-based decision game: learn a skill in a drill, then use it in a match situation.
+
+- Scenario 1 is playable: a 9v9 goal kick against a mirror 3-4-1 that presses straight away. The player is the right-sided midfielder in a double pivot.
+- Each turn: move yourself (inside a circle), then choose the pass. Both teams react after every action.
+- When the ball comes to you: look over your shoulder (your blind side is hidden until you do), then choose your first touch: open up, bounce it first time, or shield it.
+- Passes are settled by who reaches the ball first, so results are predictable and the lesson is the decision.
+- Every decision is graded against the other options, with a tip; a replay shows the best option and the players who were behind you.
+- Stars and XP feed the player card, levels and two badges (Through the press, Perfect plan); stats appear in Trophies. Scenarios can be browsed by moment of the game or by skill, each skill linked to its drill. The other eleven scenarios show as coming soon.
 
 ## Code
 
@@ -55,4 +66,8 @@ Plain JavaScript modules, no build step.
 | `app/js/avatar.js` | The cartoon player |
 | `app/js/media.js` | Voice cues and camera recording |
 | `app/js/db.js` | On-device storage |
+| `app/js/tactics/engine.js` | Footy Tactics rules: movement, who reaches the ball first, grading |
+| `app/js/tactics/scenarios.js` | Footy Tactics scenarios and skills |
+| `app/js/tactics/pitch.js` | The top-down pitch |
+| `app/js/tactics/screens.js` | Footy Tactics menu, game, summary and replay |
 | `icons/` | Home-screen icons |

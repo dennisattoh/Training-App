@@ -14,6 +14,7 @@ import { speakSteps, stopSpeaking } from './media.js';
 import { startSession } from './session.js';
 import { getAll, deleteItem, putItem, storageInfo, askToPersist, clearStore, kvSet } from './db.js';
 import { view, esc, toast, icons, formatDate, mb } from './ui.js';
+import { renderTacticsMenu, startTactics } from './tactics/screens.js';
 
 let cleanup = null;
 let parentUnlockedUntil = 0;
@@ -42,8 +43,16 @@ async function route() {
   else if (page === 'trophies' || page === 'progress') renderTrophies();
   else if (page === 'calendar') await renderCalendar();
   else if (page === 'match') renderMatch(parts[1]);
+  else if (page === 'tactics' && parts[1] === 'play') runTactics(parts[2]);
+  else if (page === 'tactics') renderTacticsMenu(parts[1] === 'skills' ? 'skill' : 'moment');
   else if (page === 'parent') await renderParent();
   else await renderHome();
+}
+
+function runTactics(id) {
+  document.body.classList.add('in-session');
+  const stop = startTactics(id, { onExit: () => { location.hash = '#/tactics'; } });
+  setCleanup(stop);
 }
 
 function runSession(plan) {
@@ -100,6 +109,10 @@ async function renderHome() {
     </div>`}
     ${hint ? `<a class="card hint" href="#/trophies"><div class="hint-medal">${medal(hint.badge, hint.tier - 1, 54)}</div><div><div class="eyebrow">Next badge</div><b>${esc(hint.badge.name)}</b><p class="muted">${hint.left} more to go · ${esc(hint.badge.desc.toLowerCase())}</p></div></a>` : ''}
     <a class="btn block" href="#/drills">Pick any drill</a>
+    <a class="ft-home" href="#/tactics">
+      <div class="stack" style="gap:4px"><div class="eyebrow">New · Footy Tactics</div><h2>Can you play through their press?</h2><p>Match moments, one decision at a time. Look, move, pass.</p></div>
+      <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="7" width="42" height="34" rx="4"/><path d="M24 7 V41"/><circle cx="24" cy="24" r="5"/><circle cx="13" cy="18" r="2.6" class="dot"/><circle cx="31" cy="30" r="2.6" class="dot"/><path d="M15 19 L29 28" class="pass"/></svg>
+    </a>
   </div>`;
   const go = view.querySelector('#go-session');
   if (go) go.addEventListener('click', () => runSession(plan));

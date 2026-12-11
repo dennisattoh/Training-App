@@ -25,7 +25,11 @@ function defaultProgress() {
     xp: 0, ratings, drills: {}, sessionDates: [], lastSessionType: null, lofted: { right: 15, left: 15 }, records: {},
     stats: Object.assign({}, DEFAULT_STATS), badges: {}, matches: [], week: null,
     cosmetics: { frame: 'classic', armband: false, boots: null }, rewardsSeen: 1,
+    tactics: defaultTactics(),
   };
+}
+function defaultTactics() {
+  return { rounds: 0, wins: 0, best: {}, looked: 0, receptions: 0, threeStars: 0 };
 }
 
 export async function loadState() {
@@ -244,6 +248,12 @@ export async function finishSession(plan, results, extra = {}) {
 }
 
 export const allSessions = () => getAll('sessions');
+
+// ---------- Footy Tactics ----------
+export function tacticsProgress() {
+  if (!state.progress.tactics) state.progress.tactics = defaultTactics();
+  return Object.assign(state.progress.tactics, Object.assign(defaultTactics(), state.progress.tactics));
+}
 
 export async function sha256(text) {
   const data = new TextEncoder().encode(text);
