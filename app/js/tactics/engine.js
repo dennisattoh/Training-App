@@ -82,6 +82,9 @@ function segDist(p, a, b) {
   return { d: dist(p, lerp(a, b, t)), t };
 }
 
+// Shared with the pressing game (press.js).
+export const geo = { dist, pos, unit, along, lerp, clampPitch, moveToward, angleOf, angleDiff, segDist };
+
 const homeList = (r) => Object.values(r.players).filter((p) => p.team === 'home');
 const awayList = (r) => Object.values(r.players).filter((p) => p.team === 'away');
 export function nearestAway(r, point, { field = false } = {}) {

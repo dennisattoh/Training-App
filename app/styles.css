@@ -373,6 +373,13 @@ textarea { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12
 .ft-swapbtn b { font-family: var(--display); font-size: 17px; }
 .ft-swapbtn small { font-size: 13px; color: var(--muted); }
 .ft-swapbtn.on { border-style: solid; border-color: #4F46E5; background: #EEF2FF; }
+/* Footy Tactics pressing: what to tell your partner, and the three ideas behind a run */
+.ft-pcalls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ft-pcalls button { min-height: 46px; border-radius: 12px; border: 2px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-weight: 800; font-size: 14.5px; line-height: 1.15; padding: 4px 6px; cursor: pointer; }
+.ft-pcalls button.on { border-color: #4F46E5; background: #EEF2FF; color: #312E81; }
+.ft-pintents [data-pintent="press"] { background: var(--red); }
+.ft-pintents [data-pintent="block"] { background: #2563EB; }
+.ft-pintents [data-pintent="mark"] { background: var(--green); }
 /* Footy Tactics difficulty: the picker before kick-off and the stars for each level */
 .ft-level { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .ft-level button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 58px; padding: 8px 4px; border-radius: 14px; border: 2px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; }
@@ -395,6 +402,7 @@ textarea { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12
   .ft-level button { min-height: 50px; font-size: 15px; padding: 6px 4px; }
   .ft-intents button { min-height: 62px; }
   .ft-calls { grid-template-columns: repeat(2, 1fr); }
+  .ft-pcalls button { font-size: 13px; min-height: 42px; }
   .ft-calls button { min-height: 54px; }
   .ft-intents button b { font-size: 16.5px; }
   .ft-intents button small { font-size: 11.5px; }

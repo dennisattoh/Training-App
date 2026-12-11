@@ -15,6 +15,8 @@ import { startSession } from './session.js';
 import { getAll, deleteItem, putItem, storageInfo, askToPersist, clearStore, kvSet } from './db.js';
 import { view, esc, toast, icons, formatDate, mb } from './ui.js';
 import { renderTacticsMenu, startTactics } from './tactics/screens.js';
+import { startPress } from './tactics/press-screen.js';
+import { scenarioById } from './tactics/scenarios.js';
 
 let cleanup = null;
 let parentUnlockedUntil = 0;
@@ -51,7 +53,9 @@ async function route() {
 
 function runTactics(id) {
   document.body.classList.add('in-session');
-  const stop = startTactics(id, { onExit: () => { location.hash = '#/tactics'; } });
+  const sc = scenarioById(id);
+  const start = sc && sc.mode === 'press' ? startPress : startTactics;
+  const stop = start(id, { onExit: () => { location.hash = '#/tactics'; } });
   setCleanup(stop);
 }
 

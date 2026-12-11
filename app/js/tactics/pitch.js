@@ -53,8 +53,10 @@ export function createPitch(host, { onDown, onMove, onUp, view = { from: 0, to: 
     const span = view.to - view.from + 2 * PAD;
     if (portrait) svg.setAttribute('viewBox', `0 ${f2(L - view.to)} ${W + 2 * PAD} ${f2(span)}`);
     else svg.setAttribute('viewBox', `${f2(view.from)} 0 ${f2(span)} ${W + 2 * PAD}`);
-    // Keep his own goal on the edge of the screen; any spare room shows more of their half.
-    svg.setAttribute('preserveAspectRatio', portrait ? 'xMidYMax meet' : 'xMinYMid meet');
+    // Keep the goal where the action is on the edge of the screen (his own when building up,
+    // theirs when pressing); any spare room shows more of the rest of the pitch.
+    const theirs = view.anchor === 'their';
+    svg.setAttribute('preserveAspectRatio', portrait ? (theirs ? 'xMidYMin meet' : 'xMidYMax meet') : (theirs ? 'xMaxYMid meet' : 'xMinYMid meet'));
     el('rect', { x: -20, y: -20, width: 200, height: 200, fill: '#2E8B57' }, grass);
     for (let x = 0; x < L; x += 6.1) rect(grass, x, 0, Math.min(L, x + 3.05), W, { fill: '#33975F' });
     const c = map({ x: 0, y: 0 }); const d = map({ x: L, y: W });
@@ -75,6 +77,11 @@ export function createPitch(host, { onDown, onMove, onUp, view = { from: 0, to: 
       const at = portrait ? map({ x: view.to + 1.0, y: W }) : map({ x: view.to - 0.4, y: -0.75 });
       const t = el('text', { x: f2(at.x), y: f2(at.y), class: 'ft-label', 'font-size': 1.05, 'text-anchor': 'end' }, lines);
       t.textContent = portrait ? 'Their goal this way ↑' : 'Their goal this way →';
+    }
+    if (view.from > 0) {
+      const at = portrait ? map({ x: view.from - 1.6, y: W }) : map({ x: view.from + 0.4, y: -0.75 });
+      const t = el('text', { x: f2(at.x), y: f2(at.y), class: 'ft-label', 'font-size': 1.05, 'text-anchor': portrait ? 'end' : 'start' }, lines);
+      t.textContent = portrait ? 'Your goal this way ↓' : '← Your goal this way';
     }
   }
 
@@ -166,7 +173,7 @@ export function createPitch(host, { onDown, onMove, onUp, view = { from: 0, to: 
       line(under, { x: o.lineX, y: 0 }, { x: o.lineX, y: W }, { stroke: '#F5B700', 'stroke-width': 0.3, 'stroke-dasharray': '1.2 0.9', 'stroke-opacity': 0.95 });
       const lab = map({ x: o.lineX + (portrait ? 0.6 : 0.4), y: portrait ? -0.9 : -0.7 });
       const t = el('text', { x: f2(lab.x), y: f2(lab.y), class: 'ft-label', 'font-size': 1.1, 'text-anchor': portrait ? 'start' : 'middle' }, over);
-      t.textContent = 'Their midfield line';
+      t.textContent = o.lineLabel || 'Their midfield line';
     }
     if (o.fog) {
       const { at, facing } = o.fog;
