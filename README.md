@@ -24,6 +24,7 @@ Cartoon-animated drills, hands-free filming, side-by-side review and a player ca
 - Each drill: cartoon demo with spoken steps, a hit-or-miss tapper for the partner, hands-free filming, then review next to the demo in slow motion.
 - Drill library with stages that unlock as targets are hit.
 - Grown-ups area: voice and sound settings, recording method, storage, clips, player details, export and reset.
+- Coach review (in Grown-ups): every lesson Footy Tactics teaches, with links to its sources (The FA, FIFA, the Premier League, research) and the numbers that are the game's own estimates. A coach marks each one Agree, Change (with a note) or Not sure; answers stay on the device, and "Send to Claude" shares them as text so the game can be adjusted.
 
 ## Phase 2: rewards, calendar and match day
 
@@ -77,6 +78,7 @@ Plain JavaScript modules, no build step.
 | `app/js/tactics/scenarios.js` | Footy Tactics scenarios and skills |
 | `app/js/tactics/pitch.js` | The top-down pitch |
 | `app/js/tactics/screens.js` | Footy Tactics menu, game, summary and replay |
+| `app/js/coach-review.js` | The coach review: lessons, sources, estimates and the coach's answers |
 | `app/js/tactics/press.js` | Footy Tactics pressing rules: their build-up, your team's press, judging your runs |
 | `app/js/tactics/press-screen.js` | The pressing game screen, summary and replay |
 | `icons/` | Home-screen icons |
