@@ -2,6 +2,7 @@
 import {
   state, loadState, saveProfile, saveSettings, saveProgress, playerLevel, overall, rating,
   sessionsThisWeek, streakWeeks, todaysPlan, drillState, isUnlocked, currentStage, allSessions, sha256, DEFAULT_AVATAR,
+  tacticsProgress,
 } from './state.js';
 import { DRILLS, MISSIONS, RATINGS, drillById } from './drills.js';
 import { avatarSvg, SKINS, HAIR_STYLES, HAIR_COLORS, SHIRTS, SHORTS, BOOTS } from './avatar.js';
@@ -10,6 +11,7 @@ import { speakSteps, stopSpeaking } from './media.js';
 import { startSession } from './session.js';
 import { getAll, deleteItem, putItem, storageInfo, askToPersist, clearStore, kvSet } from './db.js';
 import { view, esc, toast, icons, formatDate, mb } from './ui.js';
+import { renderTacticsMenu, startTactics } from './tactics/screens.js';
 
 let cleanup = null;
 let parentUnlockedUntil = 0;
@@ -35,8 +37,16 @@ async function route() {
   if (page === 'drills') renderDrills();
   else if (page === 'drill') renderDrill(parts[1]);
   else if (page === 'progress') await renderProgress();
+  else if (page === 'tactics' && parts[1] === 'play') runTactics(parts[2]);
+  else if (page === 'tactics') renderTacticsMenu(parts[1] === 'skills' ? 'skill' : 'moment');
   else if (page === 'parent') await renderParent();
   else renderHome();
+}
+
+function runTactics(id) {
+  document.body.classList.add('in-session');
+  const stop = startTactics(id, { onExit: () => { location.hash = '#/tactics'; } });
+  setCleanup(stop);
 }
 
 function runSession(plan) {
@@ -88,6 +98,10 @@ function renderHome() {
       <p class="muted" style="font-size:14px">About 20 to 25 minutes. Not on a club training day or the day before a match.</p>
     </div>
     <a class="btn block" href="#/drills">Pick any drill</a>
+    <a class="ft-home" href="#/tactics">
+      <div class="stack" style="gap:4px"><div class="eyebrow">New · Footy Tactics</div><h2>Can you play through their press?</h2><p>Match moments, one decision at a time. Look, move, pass.</p></div>
+      <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="7" width="42" height="34" rx="4"/><path d="M24 7 V41"/><circle cx="24" cy="24" r="5"/><circle cx="13" cy="18" r="2.6" class="dot"/><circle cx="31" cy="30" r="2.6" class="dot"/><path d="M15 19 L29 28" class="pass"/></svg>
+    </a>
   </div>`;
   view.querySelector('#go-session').addEventListener('click', () => runSession(plan));
 }
@@ -161,6 +175,11 @@ async function renderProgress() {
     <div class="card stack" style="gap:10px"><h3>My ratings</h3>
       ${RATINGS.map((r) => `<div class="statbar"><span>${r.label}</span><div class="bar"><div style="width:${rating(r.id)}%"></div></div><b>${rating(r.id)}</b></div>`).join('')}
     </div>
+    ${tacticsProgress().rounds ? `<div class="card stack" style="gap:8px"><h3>Footy Tactics</h3>
+      <div class="spread"><span>Rounds played</span><b>${tacticsProgress().rounds}</b></div>
+      <div class="spread"><span>Through the press</span><b>${tacticsProgress().wins}</b></div>
+      ${tacticsProgress().receptions ? `<div class="spread"><span>Looked before receiving</span><b>${Math.round((100 * tacticsProgress().looked) / tacticsProgress().receptions)}%</b></div>` : ''}
+    </div>` : ''}
     <div class="card stack" style="gap:8px"><h3>My bests</h3>
       ${tried.length ? tried.map((d) => `<div class="spread"><span>${esc(d.title)}</span><b>${drillState(d.id).best != null ? formatBest(d) : '-'}</b></div>`).join('') : '<p class="muted">Finish a session to see your bests here.</p>'}
       ${state.progress.lofted ? `<div class="spread"><span>Target square, right foot</span><b>${state.progress.lofted.right} m</b></div><div class="spread"><span>Target square, left foot</span><b>${state.progress.lofted.left} m</b></div>` : ''}
