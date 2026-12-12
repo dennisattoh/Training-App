@@ -9,6 +9,7 @@ Cartoon-animated drills, hands-free filming, side-by-side review and a player ca
 | --- | --- |
 | `/` | Phase 0 camera test: checks a device can film, keep and play back clips |
 | `/app/` | Phase 1 preview of the app itself |
+| `/legends/` | Legends XI, a separate pick-your-team football game with its own home-screen icon |
 
 ## How it works
 
@@ -55,6 +56,24 @@ A turn-based decision game: learn a skill in a drill, then use it in a match sit
 - Three difficulties, all open from the start: **Easy** (slower, looser marking, 12 passes), **Medium** (closer marking, 11 passes, players behind you hidden until you look) and **Hard** (a quicker, tighter press, 9 passes). Stars are kept for each one, and a win offers the next level up.
 - **Scenario 7, Press their goal kick** (out of possession), the mirror of scenario 1: they build up in your shape and your team presses. As each of their passes travels, you choose your run (**Press him**, **Block a pass** or **Mark my man**) and tell your partner (**I'll press, you cover** or **You press, I'll cover**). Win the ball (a tackle on a player with his back to you, an interception, or two of you crowding him with no safe pass out) or force a long kick before they play through your midfield or keep the ball. Their passing gets sharper with the level: on Hard they are quick, careful and spot a trap.
 - Stars and XP feed the player card, levels and three badges (Through the press, Perfect plan, Pressure proof for wins on Hard); a win on Medium or Hard earns bonus XP. Stats appear in Trophies. Scenarios can be browsed by moment of the game or by skill, each skill linked to its drill. The other ten scenarios show as coming soon.
+
+## Legends XI (in `/legends/`)
+
+A separate game for the whole family, installed as its own app. Two to six players pass one device round.
+
+- **Pick a team:** choose one of seven formations, then sign footballers from the 1950s to today (about 350 of them) within the same budget, plus up to three substitutes. Lucky dip fills the gaps. Ratings and prices are the game's own rough estimates.
+- **Play it out:** matches are simulated and shown on a top-down pitch with numbered dots, live commentary, a goal flash, sound (whistles and crowd, can be switched off), stats and a player of the match. Speed up or skip at any time; a skipped match gives the same result as a watched one.
+- **Tactics and changes:** mentality (defensive, balanced, attacking) and pressing (sit back, normal, high press) before kick-off; at half-time, change them, change formation or make up to three substitutions. Players tire, so fresh legs matter.
+- **Formats:** two teams play a single match (a draw goes to penalties); three or more play a league, a home-and-away league or a knockout cup with byes and penalties.
+- **Family players:** add yourselves as players. Everyone starts at 80 (a solid pro; the legends run from 78 to 98) and costs £15m. Training logged in the game, confirmed with a grown-up PIN, raises the skill practised (up to two sessions a day). Goals, assists and player-of-the-match awards in the game add a little.
+- **Link to the training app:** because both apps are on this site, Legends XI can read the training app's player card on the same device. Card ratings above 60 and Footy Tactics stars become extra points for the family player linked to it. It only reads, and never creates the training app's data.
+- **Private:** names, teams, results and training stay on the device. Nothing personal is in this repository.
+
+| File | What it is |
+| --- | --- |
+| `legends/js/data.js` | The players, prices, attributes and family players |
+| `legends/js/engine.js` | The match engine: shape, passing, dribbling, tackles, shots, set pieces, tactics, tiredness, substitutions, penalties |
+| `legends/js/ui.js` | Screens, the training-app link, sound and the pitch drawing |
 
 ## Code
 
