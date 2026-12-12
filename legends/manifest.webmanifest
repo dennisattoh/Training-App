@@ -1,0 +1,17 @@
+{
+  "name": "Legends XI",
+  "short_name": "Legends XI",
+  "description": "Pick footballers from any era within a budget, then watch your teams play.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c3520",
+  "theme_color": "#0c3520",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
