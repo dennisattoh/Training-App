@@ -20,7 +20,7 @@ export const MISSIONS = [
 // Modes for the "Do it" step:
 //  outOf     - rounds of N reps, tap hit or miss; target = hits in a round
 //  inARow    - count passes in a row; a miss ends the attempt; target = best streak
-//  count     - record attempts (e.g. juggles); target = beat your record
+//  count     - record attempts (e.g. kick-ups); target = beat your record
 //  time      - stopwatch attempts; target = beat your first time
 //  twoFeet   - 10 strikes per foot into a target square that moves back
 //  checklist - tick off items (power circuit)
@@ -103,12 +103,19 @@ export const DRILLS = [
     ],
   },
   {
-    id: 'left-juggle', mission: 2, bookLevel: 1, title: 'Left-foot juggling', rating: 'leftFoot', demo: 'juggle',
+    // One-bounce kick-ups: the ball bounces once on the ground between each left-foot touch.
+    // The id stays 'left-juggle' so saved records, badges and challenges carry on.
+    id: 'left-juggle', mission: 2, bookLevel: 1, title: 'One-bounce kick-ups', rating: 'leftFoot', demo: 'juggle',
     needs: 'A ball',
-    steps: ['Small taps with your left foot.', 'Keep your ankle locked.', 'Count your best go.'],
-    stages: [{ mode: 'count', goal: 'Beat your record', note: '3 minutes. Count each go.' }],
+    steps: [
+      'Drop the ball and let it bounce once.',
+      'Tap it back up with your left foot. Keep your ankle locked.',
+      'Let it bounce once between every touch.',
+      'Count your best go.',
+    ],
+    stages: [{ mode: 'count', goal: 'Beat your record', note: '3 minutes. Count your left-foot touches in each go.' }],
     hitLabel: '', missLabel: '',
-    points: [{ text: 'Small taps, ankle locked', rating: 'leftFoot' }],
+    points: [{ text: 'One bounce, then a small left tap', rating: 'leftFoot' }],
   },
   {
     id: 'left-slalom', mission: 2, bookLevel: 1, title: 'Cone slalom', rating: 'leftFoot', demo: 'slalom',
