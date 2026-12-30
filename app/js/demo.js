@@ -199,7 +199,7 @@ const tag = (x, y, w, text, color = '#B4530F', stroke = '#EA7A1E') => `<rect x="
 const foot = (key) => `<g data-k="${key}" opacity="0"><ellipse rx="7" ry="10" fill="#EA7A1E"/></g>`;
 const ahead = (x, y, rot, d) => [x + d * sin((rot * Math.PI) / 180), y - d * cos((rot * Math.PI) / 180)];
 
-// A side-on cartoon player for juggling. Faces right; the left leg (nearest us) swings at the hip.
+// A side-on cartoon player for kick-ups. Faces right; the left leg (nearest us) swings at the hip.
 function sidePlayer(look) {
   const a = Object.assign({}, DEFAULT_AVATAR, look);
   const skinDark = shade(a.skin, -0.18);
@@ -315,29 +315,46 @@ Object.assign(SCRIPTS, {
     },
   },
 
+  // One-bounce kick-ups: tap it up with the left foot, let it bounce once on the ground, tap again.
   juggle: {
-    duration: 4, thumb: 0.05,
-    svg: (look) => `<svg viewBox="0 0 400 340" class="demo-svg" role="img" aria-label="Cartoon demo: small taps of the ball with the left foot">
+    duration: 4.2, thumb: 0.05,
+    svg: (look) => `<svg viewBox="0 0 400 340" class="demo-svg" role="img" aria-label="Cartoon demo: tap the ball up with the left foot and let it bounce once on the ground between touches">
       ${pitch(400, 340)}
       <line x1="30" y1="318" x2="370" y2="318" stroke="#9DBFA9" stroke-width="3"/>
       <ellipse data-k="jshadow" cx="262" cy="320" rx="16" ry="4" fill="#000" opacity="0.18"/>
+      <g data-k="bounce" opacity="0">${label(316, 300, 'BOUNCE', '#1D4ED8')}</g>
       ${sidePlayer(look)}
       <g data-k="jball"><circle r="14" fill="#FFFFFF" stroke="#1B1B1B" stroke-width="2.5"/><path d="M0 -5.5 L5.2 -1.7 L3.2 4.5 L-3.2 4.5 L-5.2 -1.7 Z" fill="#1B1B1B"/></g>
       <text data-k="count" x="330" y="110" text-anchor="middle" font-size="54" font-weight="800" fill="#0F3D2A" font-family="system-ui, sans-serif">1</text>
-      ${label(330, 136, 'TAPS', '#3C4A41')}
+      ${label(330, 136, 'TOUCHES', '#3C4A41')}
       ${tag(92, 300, 120, 'LEFT FOOT')}
     </svg>`,
     update(q, t) {
-      const c = t % 1;
-      const n = Math.floor(t) + 1;
-      const bump = Math.max(0, 1 - Math.min(c, 1 - c) / 0.18);
+      const P = 1.4; // one touch and one bounce
+      const c = (t % P) / P;
+      const n = Math.floor(t / P) + 1;
+      const LAND = 0.62; // the ball reaches the ground here
+      const FOOT = 268; const GROUND = 304;
+      const bump = Math.max(0, 1 - Math.min(c, 1 - c) / 0.12);
       const angle = -12 - 30 * bump;
       if (q['kick-leg']) q['kick-leg'].setAttribute('transform', `rotate(${angle.toFixed(1)} 194 214)`);
-      const by = 268 - 118 * 4 * c * (1 - c);
+      let by;
+      if (c < LAND) {
+        // Up off the foot, then all the way down to the ground.
+        const s = c / LAND;
+        by = FOOT + (GROUND - FOOT) * s - 4 * 118 * s * (1 - s);
+      } else {
+        // One bounce back up to the foot.
+        const s = (c - LAND) / (1 - LAND);
+        by = GROUND - (GROUND - FOOT) * (1 - (1 - s) * (1 - s));
+      }
       place(q.jball, 262, by, c * 360);
-      if (q.jshadow) q.jshadow.setAttribute('rx', String(10 + 8 * (by - 150) / 118));
+      if (q.jshadow) q.jshadow.setAttribute('rx', String(10 + 8 * (by - 150) / 154));
+      show(q.bounce, between(c, LAND - 0.04, LAND + 0.2));
       if (q.count) q.count.textContent = String(n);
-      return t < 2 ? 'Small taps with your left foot' : 'Ankle locked, toes up';
+      if (c < 0.45) return 'Tap it up with your LEFT foot';
+      if (c < 0.85) return 'Let it bounce once';
+      return 'Ankle locked, tap again';
     },
   },
 

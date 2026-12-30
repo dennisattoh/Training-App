@@ -53,7 +53,7 @@ export const BADGES = [
   { id: 'eyes', name: 'Eyes in the back of your head', desc: 'Shoulder-check targets hit', icon: 'eye', tiers: [1, 5, 15], metric: (m) => m.scanHits },
   { id: 'gate', name: 'Gatekeeper', desc: 'Open-gate targets hit', icon: 'gate', tiers: [1, 5, 10], metric: (m) => m.gateHits },
   { id: 'lefty', name: 'Lefty', desc: 'Left-foot wall passes in a row', icon: 'foot', tiers: [30, 50, 100], metric: (m) => m.wallBest },
-  { id: 'keepy', name: 'Keepy-uppy', desc: 'Left-foot juggling record', icon: 'ball', tiers: [10, 25, 50], metric: (m) => m.juggleBest },
+  { id: 'keepy', name: 'Keepy-uppy', desc: 'One-bounce kick-ups record', icon: 'ball', tiers: [10, 25, 50], metric: (m) => m.juggleBest },
   { id: 'slalom', name: 'Slalom speed', desc: 'Times you beat your first slalom time', icon: 'clock', tiers: [1, 5, 10], metric: (m) => m.slalomHits },
   { id: 'long-range', name: 'Long range', desc: 'Furthest target square, in metres', icon: 'target', tiers: [18, 21, 24], metric: (m) => m.loftedMax },
   { id: 'two-footed', name: 'Two-footed', desc: 'Both feet reach the square, in metres', icon: 'feet', tiers: [18, 21, 24], metric: (m) => m.loftedMin },
@@ -187,7 +187,7 @@ const CHALLENGES = [
   { id: 'lefty', text: (t) => `Get ${t} left-foot wall passes in a row`, target: () => Math.min(100, Math.max(15, (drillState('left-wall').best || 10) + 5)), key: 'wallBest' },
   { id: 'film', text: () => 'Film and review 3 clips', target: () => 3, key: 'reviewed' },
   { id: 'targets', text: () => 'Hit 3 targets this week', target: () => 3, key: 'hits' },
-  { id: 'juggle', text: () => 'Beat your left-foot juggling record', target: () => 1, key: 'juggleRecords' },
+  { id: 'juggle', text: () => 'Beat your one-bounce kick-ups record', target: () => 1, key: 'juggleRecords' },
   { id: 'left-square', text: () => 'Get 6 out of 10 with your LEFT foot in Target zone', target: () => 1, key: 'leftSquare' },
   { id: 'coach', text: () => 'Coach the TV once this week', target: () => 1, key: 'coachTv' },
 ];
